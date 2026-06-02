@@ -1,0 +1,29 @@
+package com.thivyanstudios.hark.util
+
+object Constants {
+    object Navigation {
+        const val ROUTE_HOME = "home"
+        const val ROUTE_TRANSCRIBE = "transcribe"
+        const val ROUTE_HISTORY = "history"
+        const val ROUTE_SETTINGS = "settings"
+    }
+
+    object Preferences {
+        const val TIMEOUT_MILLIS = 5_000L
+        const val DEFAULT_GAIN = 0.0f
+        
+        // Gain and EQ ranges
+        const val MIN_MIC_GAIN = -10f
+        const val MAX_MIC_GAIN = 45f // "MAX" boost for hard-of-hearing use
+        const val MIC_GAIN_STEPS = 54 // (45 - (-10)) values
+
+        // Home-screen boost slider (0 dB = no boost .. MAX)
+        const val MIN_BOOST_GAIN = 0f
+        const val MAX_BOOST_GAIN = 45f
+    }
+    
+    object Audio {
+        const val SAMPLE_RATE = 44100
+        const val BUFFER_SIZE_MULTIPLIER = 2
+    }
+}
