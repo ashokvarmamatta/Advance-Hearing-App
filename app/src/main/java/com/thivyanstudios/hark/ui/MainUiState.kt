@@ -11,6 +11,9 @@ data class MainUiState(
     val noiseSuppressionLevel: Float = 0f, // 0..1
     val dynamicsLevel: Float = 0f,         // 0..1
     val extraLoudness: Float = 0f,         // 0..1
+    val deviceVolume: Float = 0f,          // phone media volume 0..1
+    val proximityFocus: Float = 0.5f,      // 0 near .. 0.5 neutral .. 1 far
+    val showTranscription: Boolean = true,
     val hapticFeedbackEnabled: Boolean = false,
     val keepScreenOn: Boolean = false,
     val bypassBluetoothChecks: Boolean = false,

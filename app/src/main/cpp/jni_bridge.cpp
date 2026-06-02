@@ -115,6 +115,15 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetDynamicsLevel(JNIEnv *en
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetProximityFocus(JNIEnv *env, jobject thiz, jlong handle, jfloat focus) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) {
+        engine->setProximityFocus(focus);
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetUseSessionEffects(JNIEnv *env, jobject thiz, jlong handle, jboolean enabled) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
     if (engine) {

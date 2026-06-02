@@ -12,6 +12,8 @@ data class SettingsUiState(
     val dynamicsProcessingEnabled: Boolean = false,
     val bypassBluetoothChecks: Boolean = false,
     val transcriptModeEnabled: Boolean = false,
+    val showTranscription: Boolean = true,
+    val allowBackground: Boolean = true,
     
     // Whisper Settings
     val whisperThreads: Int = 4,

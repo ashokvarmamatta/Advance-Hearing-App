@@ -38,6 +38,8 @@ public:
     // and dynamics (WDRC upward compression — lifts quiet speech, caps loud sounds).
     void setNoiseSuppressionLevel(float amount);
     void setDynamicsLevel(float amount);
+    // -1 = emphasise FAR sounds (e.g. a TV), 0 = neutral, +1 = emphasise NEAR (own voice).
+    void setProximityFocus(float focus);
 
     // When enabled (BEFORE start), the output stream allocates an audio session id so
     // Java audio effects (LoudnessEnhancer, DynamicsProcessing) can attach. This may
@@ -74,6 +76,7 @@ private:
     std::atomic<float> mDynamicsAmount{0.0f};         // 0..1 (WDRC depth)
     std::atomic<bool> mUseSessionEffects{false};
     int32_t mOutputSessionId = -1;
+    std::atomic<float> mProximityFocus{0.0f}; // -1 far .. +1 near
 
     // Live audio level for transcription gating/visuals
     std::atomic<float> mTranscriptionLevel{0.0f};
@@ -85,6 +88,10 @@ private:
     float mGateEnv = 0.0f;
     float mGateGain = 1.0f;
     float mWdrcEnv = 0.0f;   // WDRC envelope follower (audio-thread only)
+    // Proximity (near/far focus) state — DRR-proxy via fast/slow envelopes + level.
+    float mProxFast = 0.0f;
+    float mProxSlow = 0.0f;
+    float mProxNear = 0.5f;
 
     std::mutex mStreamLock;
 
@@ -93,6 +100,7 @@ private:
     float applySoftKneeLimiter(float input);
     float applyNoiseGate(float input);
     float applyWdrc(float input, float amount);  // upward compression for quiet sounds
+    float applyProximity(float input);           // near/far focus (DRR-proxy)
 
     // Resampling for transcription
     void pushToTranscriptionFifo(const float* data, int32_t numFrames);

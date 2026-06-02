@@ -153,6 +153,8 @@ class SettingsViewModel @Inject constructor(
             dynamicsProcessingEnabled = prefs.dynamicsProcessingEnabled,
             bypassBluetoothChecks = prefs.bypassBluetoothChecks,
             transcriptModeEnabled = prefs.transcriptModeEnabled,
+            showTranscription = prefs.showTranscription,
+            allowBackground = prefs.allowBackground,
             whisperThreads = prefs.whisperThreads,
             whisperLanguage = prefs.whisperLanguage,
             whisperTranslate = prefs.whisperTranslate,
@@ -218,6 +220,18 @@ class SettingsViewModel @Inject constructor(
     fun setTranscriptModeEnabled(isEnabled: Boolean) {
         viewModelScope.launch(ioDispatcher) {
             userPreferencesRepository.setTranscriptModeEnabled(isEnabled)
+        }
+    }
+
+    fun setShowTranscription(isEnabled: Boolean) {
+        viewModelScope.launch(ioDispatcher) {
+            userPreferencesRepository.setShowTranscription(isEnabled)
+        }
+    }
+
+    fun setAllowBackground(isEnabled: Boolean) {
+        viewModelScope.launch(ioDispatcher) {
+            userPreferencesRepository.setAllowBackground(isEnabled)
         }
     }
 

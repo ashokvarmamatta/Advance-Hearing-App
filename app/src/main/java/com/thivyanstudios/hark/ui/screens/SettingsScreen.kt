@@ -156,6 +156,14 @@ fun SettingsScreen(
                     onCheckedChange = settingsViewModel::setKeepScreenOn,
                     hapticFeedbackEnabled = uiState.hapticFeedbackEnabled
                 )
+
+                SettingsSwitchRow(
+                    text = stringResource(R.string.settings_allow_background),
+                    icon = Icons.Default.PlayCircle,
+                    checked = uiState.allowBackground,
+                    onCheckedChange = settingsViewModel::setAllowBackground,
+                    hapticFeedbackEnabled = uiState.hapticFeedbackEnabled
+                )
             }
 
             // Audio Engine controls (Boost, Ear balance, Noise suppression, Dynamic
@@ -183,6 +191,15 @@ fun SettingsScreen(
 
             // Section: Whisper AI
             SettingsGroup(title = "Whisper AI Engine") {
+                SettingsSwitchRow(
+                    text = stringResource(R.string.settings_show_transcription),
+                    icon = Icons.Default.Subtitles,
+                    checked = uiState.showTranscription,
+                    onCheckedChange = settingsViewModel::setShowTranscription,
+                    hapticFeedbackEnabled = uiState.hapticFeedbackEnabled
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
                 // Available Models
                 HarkText(
                     text = "Transcription Models",

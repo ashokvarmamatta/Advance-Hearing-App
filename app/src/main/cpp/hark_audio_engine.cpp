@@ -26,6 +26,9 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     mGateEnv = 0.0f;
     mGateGain = 1.0f;
     mWdrcEnv = 0.0f;
+    mProxFast = 0.0f;
+    mProxSlow = 0.0f;
+    mProxNear = 0.5f;
 
     // Configure the noise-reduction stage for this rate (mono). Done here, off the
     // audio callback hot path. Pass-through unless a denoiser library is compiled in.
@@ -152,6 +155,11 @@ void HarkAudioEngine::setDynamicsLevel(float amount) {
     mDynamicsAmount.store(amount, std::memory_order_release);
     mIsDynamicsProcessingEnabled.store(amount > 0.001f, std::memory_order_release);
 }
+void HarkAudioEngine::setProximityFocus(float focus) {
+    if (focus < -1.0f) focus = -1.0f;
+    if (focus > 1.0f) focus = 1.0f;
+    mProximityFocus.store(focus, std::memory_order_release);
+}
 void HarkAudioEngine::setUseSessionEffects(bool enabled) {
     mUseSessionEffects.store(enabled, std::memory_order_release);
 }
@@ -237,6 +245,9 @@ oboe::DataCallbackResult HarkAudioEngine::onAudioReady(
 
                 // 2. Noise gate: stop the boost from amplifying the noise floor.
                 processedSample = applyNoiseGate(processedSample);
+
+                // 2b. Near/far mic focus (emphasise close voice vs a distant TV).
+                processedSample = applyProximity(processedSample);
 
                 // 3. WDRC: upward compression — lift quiet speech a lot, loud sounds little.
                 //    This is the "advanced" boost (a flat volume slider can't do this).
@@ -370,6 +381,33 @@ float HarkAudioEngine::applyWdrc(float input, float amount) {
     if (g > maxG) g = maxG;
     g = 1.0f + amount * (g - 1.0f); // scale the lift by the slider
     return input * g;
+}
+
+// Near/far "mic focus" from a single mono mic (see docs/research). Distance leaves
+// monaural cues: near sounds are LOUDER (inverse-square) and DRIER (high direct-to-
+// reverberant ratio); far sounds are quieter and more reverberant. We estimate
+// "nearness" from a level cue + a DRR proxy (fast/slow envelope ratio), then tilt the
+// gain toward whichever end the focus slider selects (±9 dB, centre = no change).
+float HarkAudioEngine::applyProximity(float input) {
+    float focus = mProximityFocus.load(std::memory_order_acquire); // -1 far .. +1 near
+    if (focus > -0.02f && focus < 0.02f) return input;             // neutral = passthrough
+
+    float a = std::fabs(input);
+    // Fast env tracks direct/transient energy; slow env tracks the reverberant floor.
+    mProxFast += (a > mProxFast ? 0.30f : 0.02f) * (a - mProxFast);
+    mProxSlow += (a > mProxSlow ? 0.01f : 0.0015f) * (a - mProxSlow);
+
+    float drr = mProxFast / (mProxSlow + 1e-6f);                   // ~1 far, >~2 near
+    float lvlDb = 20.0f * std::log10(mProxFast + 1e-6f);
+    float lvlNear = std::clamp((lvlDb + 50.0f) / 40.0f, 0.0f, 1.0f); // -50dB->far .. -10dB->near
+    float drrNear = std::clamp((drr - 1.2f) / 1.8f, 0.0f, 1.0f);
+    float nearness = 0.6f * lvlNear + 0.4f * drrNear;             // level-dominant fusion
+    mProxNear += 0.0007f * (nearness - mProxNear);               // ~30 ms smoothing
+
+    // emphasis > 0 when the frame's class matches the slider's focus.
+    float emphasis = focus * (2.0f * mProxNear - 1.0f);
+    float gainDb = 9.0f * emphasis;
+    return input * std::pow(10.0f, gainDb / 20.0f);
 }
 
 void HarkAudioEngine::onErrorAfterClose(oboe::AudioStream *audioStream, oboe::Result error) {

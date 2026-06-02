@@ -10,6 +10,7 @@ import com.thivyanstudios.hark.audio.stream.AudioStreamManager
 import com.thivyanstudios.hark.di.IoDispatcher
 import com.thivyanstudios.hark.util.HarkLog
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -131,6 +132,25 @@ class AudioEngine @Inject constructor(
         _errorEvents.tryEmit(message)
     }
 
+    /** Set the phone's media (STREAM_MUSIC) volume from a 0..1 fraction. */
+    fun setDeviceVolume(fraction: Float) {
+        try {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val v = (fraction.coerceIn(0f, 1f) * max).roundToInt()
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
+        } catch (e: Exception) {
+            HarkLog.w(TAG, "setDeviceVolume failed: ${e.message}")
+        }
+    }
+
+    /** Current media volume as a 0..1 fraction. */
+    fun getDeviceVolume(): Float {
+        return try {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (max <= 0) 0f else audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+        } catch (e: Exception) { 0f }
+    }
+
     // --- Configuration Methods ---
 
     fun setMicrophoneGain(gain: Float) {
@@ -181,6 +201,11 @@ class AudioEngine @Inject constructor(
     /** Linear amplitude gate threshold (0 disables). */
     fun setNoiseGate(threshold: Float) {
         applyToNative { nativeSetNoiseGate(it, threshold) }
+    }
+
+    /** Mic focus: -1 = far (e.g. a TV), 0 = neutral, +1 = near (own voice). */
+    fun setProximityFocus(focus: Float) {
+        applyToNative { nativeSetProximityFocus(it, focus.coerceIn(-1f, 1f)) }
     }
 
     /**
@@ -303,6 +328,7 @@ class AudioEngine @Inject constructor(
     private external fun nativeSetDynamicsLevel(handle: Long, amount: Float)
     private external fun nativeSetUseSessionEffects(handle: Long, enabled: Boolean)
     private external fun nativeGetOutputSessionId(handle: Long): Int
+    private external fun nativeSetProximityFocus(handle: Long, focus: Float)
     private external fun nativeReadTranscriptionData(handle: Long, target: FloatArray, offset: Int, numFrames: Int): Int
     private external fun nativeGetTranscriptionLevel(handle: Long): Float
 

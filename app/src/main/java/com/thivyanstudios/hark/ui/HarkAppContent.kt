@@ -84,11 +84,15 @@ fun HarkAppContent(
                         noiseSuppressionLevel = uiState.noiseSuppressionLevel,
                         dynamicsLevel = uiState.dynamicsLevel,
                         extraLoudness = uiState.extraLoudness,
+                        deviceVolume = uiState.deviceVolume,
+                        proximityFocus = uiState.proximityFocus,
                         onBoostChange = { mainViewModel.setBoostGain(it) },
                         onEarBalanceChange = { mainViewModel.setEarBalance(it) },
                         onNoiseSuppressionChange = { mainViewModel.setNoiseSuppression(it) },
                         onDynamicsChange = { mainViewModel.setDynamics(it) },
-                        onExtraLoudnessChange = { mainViewModel.setExtraLoudness(it) }
+                        onExtraLoudnessChange = { mainViewModel.setExtraLoudness(it) },
+                        onProximityChange = { mainViewModel.setProximityFocus(it) },
+                        onDeviceVolumeChange = { mainViewModel.setDeviceVolume(it) }
                     )
                 }
                 composable(Navigation.ROUTE_TRANSCRIBE) {
@@ -129,7 +133,9 @@ fun HarkAppContent(
                 }
             },
             hapticFeedbackEnabled = uiState.hapticFeedbackEnabled,
-            isModelAvailable = uiState.isModelAvailable,
+            // Transcribe/History tabs show only if a model is downloaded AND the user
+            // hasn't hidden them in Settings.
+            isModelAvailable = uiState.isModelAvailable && uiState.showTranscription,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }

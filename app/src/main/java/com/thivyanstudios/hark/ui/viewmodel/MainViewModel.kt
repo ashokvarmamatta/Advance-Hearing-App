@@ -89,6 +89,9 @@ class MainViewModel @Inject constructor(
                         noiseSuppressionLevel = prefs.noiseSuppressionLevel,
                         dynamicsLevel = prefs.dynamicsLevel,
                         extraLoudness = prefs.extraLoudness,
+                        deviceVolume = audioEngine.getDeviceVolume(),
+                        proximityFocus = prefs.proximityFocus,
+                        showTranscription = prefs.showTranscription,
                         hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
                         keepScreenOn = prefs.keepScreenOn,
                         bypassBluetoothChecks = prefs.bypassBluetoothChecks,
@@ -117,6 +120,9 @@ class MainViewModel @Inject constructor(
                         noiseSuppressionLevel = prefs.noiseSuppressionLevel,
                         dynamicsLevel = prefs.dynamicsLevel,
                         extraLoudness = prefs.extraLoudness,
+                        deviceVolume = audioEngine.getDeviceVolume(),
+                        proximityFocus = prefs.proximityFocus,
+                        showTranscription = prefs.showTranscription,
                         hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
                         keepScreenOn = prefs.keepScreenOn,
                         bypassBluetoothChecks = prefs.bypassBluetoothChecks,
@@ -188,6 +194,16 @@ class MainViewModel @Inject constructor(
     /** Live extra loudness (0..1) via the platform LoudnessEnhancer (boost beyond 100%). */
     fun setExtraLoudness(level: Float) {
         viewModelScope.launch { userPreferencesRepository.setExtraLoudness(level) }
+    }
+
+    /** Live mic focus: 0 = near (your own voice), 0.5 = neutral, 1 = far (e.g. a TV). */
+    fun setProximityFocus(focus: Float) {
+        viewModelScope.launch { userPreferencesRepository.setProximityFocus(focus) }
+    }
+
+    /** Raise/lower the phone's media volume (0..1). */
+    fun setDeviceVolume(fraction: Float) {
+        audioEngine.setDeviceVolume(fraction)
     }
 
     fun showPermissionsRequiredMessage(message: String) {

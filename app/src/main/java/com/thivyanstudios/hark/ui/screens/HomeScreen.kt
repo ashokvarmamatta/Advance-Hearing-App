@@ -1,15 +1,19 @@
 package com.thivyanstudios.hark.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,11 +49,15 @@ fun HomeScreen(
     noiseSuppressionLevel: Float = 0f,
     dynamicsLevel: Float = 0f,
     extraLoudness: Float = 0f,
+    deviceVolume: Float = 0f,
+    proximityFocus: Float = 0.5f,
     onBoostChange: (Float) -> Unit = {},
     onEarBalanceChange: (Float) -> Unit = {},
     onNoiseSuppressionChange: (Float) -> Unit = {},
     onDynamicsChange: (Float) -> Unit = {},
-    onExtraLoudnessChange: (Float) -> Unit = {}
+    onExtraLoudnessChange: (Float) -> Unit = {},
+    onProximityChange: (Float) -> Unit = {},
+    onDeviceVolumeChange: (Float) -> Unit = {}
 ) {
     var isButtonEnabled by remember { mutableStateOf(true) }
     
@@ -91,18 +99,25 @@ fun HomeScreen(
         }
     }
 
+    val scrollState = rememberScrollState()
+    val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var controlsExpanded by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Status Text at the Top
         Column(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 80.dp),
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Spacer(modifier = Modifier.height(72.dp))
+
+            // Status
             HarkText(
                 text = if (isStreaming) "STREAMING" else "READY",
                 style = MaterialTheme.typography.labelLarge.copy(
@@ -118,116 +133,131 @@ fun HomeScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                 )
             )
-
-            // Output route + honest latency indicator (live / marginal / laggy)
             if (currentOutput.isConnected) {
                 Spacer(modifier = Modifier.height(16.dp))
                 OutputRouteBadge(route = currentOutput)
             }
-        }
 
-        // Center Mic Button Area + Boost / Ear controls below it
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-        Box(
-            contentAlignment = Alignment.Center
-        ) {
-            // Pulsing Rings (Only visible when streaming)
-            if (isStreaming) {
-                repeat(3) { index ->
-                    Box(
-                        modifier = Modifier
-                            .size(120.dp)
-                            .graphicsLayer {
-                                // Steady pulse without jittery audio reaction
-                                val finalScale = basePulseScale + (index * 0.15f)
-                                scaleX = finalScale
-                                scaleY = finalScale
-                                alpha = pulseAlpha / (index + 1)
-                            }
-                            .background(buttonColor.copy(alpha = 0.4f), CircleShape)
-                            .border(1.dp, buttonColor, CircleShape)
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.height(32.dp))
 
-            // The Main Button
-            SquishyBox(
-                onClick = {
-                    if (isButtonEnabled) {
-                        isButtonEnabled = false
-                        onStreamButtonClick()
-                    }
-                },
-                modifier = Modifier.size(140.dp),
-                backgroundColor = buttonColor,
-                enabled = isButtonEnabled,
-                hapticFeedbackEnabled = hapticFeedbackEnabled
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Image(
-                        painter = if (isStreaming) {
-                            painterResource(id = R.drawable.ic_mic_on)
-                        } else {
-                            painterResource(id = R.drawable.ic_mic_off)
-                        },
-                        contentDescription = stringResource(R.string.cd_stream_button),
-                        modifier = Modifier.size(72.dp)
-                    )
-                }
-            }
-        }
-
-            Spacer(modifier = Modifier.height(36.dp))
-            BoostControls(
-                boostGainDb = boostGainDb,
-                earBalance = earBalance,
-                noiseSuppressionLevel = noiseSuppressionLevel,
-                dynamicsLevel = dynamicsLevel,
-                extraLoudness = extraLoudness,
-                onBoostChange = onBoostChange,
-                onEarBalanceChange = onEarBalanceChange,
-                onNoiseSuppressionChange = onNoiseSuppressionChange,
-                onDynamicsChange = onDynamicsChange,
-                onExtraLoudnessChange = onExtraLoudnessChange
-            )
-        }
-        
-        // Activity Chip at the bottom - Simplified to be less "flickery"
-        val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        
-        if (isStreaming && isModelAvailable) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 120.dp + navigationBarsPadding)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(
-                            Color(0xFF4CAF50),
-                            CircleShape
+            // Mic button + pulsing rings
+            Box(contentAlignment = Alignment.Center) {
+                if (isStreaming) {
+                    repeat(3) { index ->
+                        Box(
+                            modifier = Modifier
+                                .size(120.dp)
+                                .graphicsLayer {
+                                    val finalScale = basePulseScale + (index * 0.15f)
+                                    scaleX = finalScale
+                                    scaleY = finalScale
+                                    alpha = pulseAlpha / (index + 1)
+                                }
+                                .background(buttonColor.copy(alpha = 0.4f), CircleShape)
+                                .border(1.dp, buttonColor, CircleShape)
                         )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Whisper is running",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
+                    }
+                }
+                SquishyBox(
+                    onClick = {
+                        if (isButtonEnabled) {
+                            isButtonEnabled = false
+                            onStreamButtonClick()
+                        }
+                    },
+                    modifier = Modifier.size(140.dp),
+                    backgroundColor = buttonColor,
+                    enabled = isButtonEnabled,
+                    hapticFeedbackEnabled = hapticFeedbackEnabled
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Image(
+                            painter = if (isStreaming) painterResource(id = R.drawable.ic_mic_on)
+                                      else painterResource(id = R.drawable.ic_mic_off),
+                            contentDescription = stringResource(R.string.cd_stream_button),
+                            modifier = Modifier.size(72.dp)
+                        )
+                    }
+                }
             }
+
+            // Activity chip
+            if (isStreaming && isModelAvailable) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(6.dp).background(Color(0xFF4CAF50), CircleShape))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Whisper is running",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            // Collapsible "Audio controls" card — hidden by default, tap to expand.
+            Surface(
+                onClick = { controlsExpanded = !controlsExpanded },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                tonalElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HarkText(
+                        text = "🎛  Audio controls",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    )
+                    Text(
+                        text = if (controlsExpanded) "Hide  ▾" else "Adjust  ▸",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = controlsExpanded) {
+                Column(modifier = Modifier.padding(top = 16.dp)) {
+                    BoostControls(
+                        boostGainDb = boostGainDb,
+                        earBalance = earBalance,
+                        noiseSuppressionLevel = noiseSuppressionLevel,
+                        dynamicsLevel = dynamicsLevel,
+                        extraLoudness = extraLoudness,
+                        deviceVolume = deviceVolume,
+                        proximityFocus = proximityFocus,
+                        onBoostChange = onBoostChange,
+                        onEarBalanceChange = onEarBalanceChange,
+                        onNoiseSuppressionChange = onNoiseSuppressionChange,
+                        onDynamicsChange = onDynamicsChange,
+                        onExtraLoudnessChange = onExtraLoudnessChange,
+                        onProximityChange = onProximityChange,
+                        onDeviceVolumeChange = onDeviceVolumeChange
+                    )
+                }
+            }
+
+            // Clear the floating bottom navigation bar.
+            Spacer(modifier = Modifier.height(140.dp + navigationBarsPadding))
         }
     }
 }
@@ -304,13 +334,27 @@ private fun BoostControls(
     noiseSuppressionLevel: Float,
     dynamicsLevel: Float,
     extraLoudness: Float,
+    deviceVolume: Float,
+    proximityFocus: Float,
     onBoostChange: (Float) -> Unit,
     onEarBalanceChange: (Float) -> Unit,
     onNoiseSuppressionChange: (Float) -> Unit,
     onDynamicsChange: (Float) -> Unit,
-    onExtraLoudnessChange: (Float) -> Unit
+    onExtraLoudnessChange: (Float) -> Unit,
+    onProximityChange: (Float) -> Unit,
+    onDeviceVolumeChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        // Device (phone) volume — drives the system media volume. Local state keeps the
+        // drag smooth; re-seeds when the upstream value changes (e.g. hardware buttons).
+        var deviceVol by remember(deviceVolume) { mutableStateOf(deviceVolume) }
+        LabeledPercentSlider(
+            label = "🔉 Device volume",
+            value = deviceVol,
+            onValueChange = { deviceVol = it; onDeviceVolumeChange(it) }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -324,8 +368,7 @@ private fun BoostControls(
                 )
             )
             HarkText(
-                text = if (boostGainDb >= Constants.Preferences.MAX_BOOST_GAIN) "MAX"
-                       else "+${boostGainDb.roundToInt()} dB",
+                text = "+${boostGainDb.roundToInt()} dB",
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -391,6 +434,39 @@ private fun BoostControls(
             label = "🔥 Extra loudness",
             value = extraLoudness,
             onValueChange = onExtraLoudnessChange
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+        // Mic focus: 0 = near (own voice), 0.5 = neutral, 1 = far (e.g. a TV).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "👤 Near",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (proximityFocus < 0.45f) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HarkText(
+                text = "🎯 Mic focus",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            )
+            Text(
+                text = "Far 📺",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (proximityFocus > 0.55f) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Slider(
+            value = proximityFocus.coerceIn(0f, 1f),
+            onValueChange = onProximityChange,
+            valueRange = 0f..1f
         )
     }
 }

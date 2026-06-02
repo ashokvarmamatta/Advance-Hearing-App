@@ -87,6 +87,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private var lastTranscriptModeEnabled: Boolean? = null
     private var lastSelectedModelId: String? = null
     private var lastUseSessionEffects: Boolean? = null
+    private var allowBackground = true
 
     private val _hearingAidConnected = MutableStateFlow(false)
     override val hearingAidConnected = _hearingAidConnected.asStateFlow()
@@ -156,6 +157,22 @@ class AudioStreamingService : Service(), AudioStreamingController {
         return binder
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Sticky so Android recreates the service if it's killed while streaming.
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // When the app is swiped from recents: keep streaming if the user allowed
+        // background running, otherwise stop cleanly.
+        HarkLog.i(TAG, "onTaskRemoved (allowBackground=$allowBackground, streaming=${_isStreaming.value})")
+        if (!allowBackground || !_isStreaming.value) {
+            stopStreaming()
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onCreate() {
         super.onCreate()
         HarkLog.i(TAG, "onCreate")
@@ -164,6 +181,11 @@ class AudioStreamingService : Service(), AudioStreamingController {
         userPreferencesRepository.userPreferencesFlow
             .distinctUntilChanged()
             .onEach { prefs ->
+                allowBackground = prefs.allowBackground
+                // Slider 1.0 = FAR focus, 0.5 = neutral, 0.0 = NEAR focus.
+                // Engine focus convention: +1 = emphasise NEAR, -1 = emphasise FAR.
+                audioEngine.setProximityFocus((0.5f - prefs.proximityFocus) * 2f)
+
                 val newDisablePriority = prefs.disableHearingAidPriority
                 if (newDisablePriority != disableHearingAidPriority) {
                     HarkLog.i(TAG, "Hearing aid priority preference changed: $newDisablePriority")

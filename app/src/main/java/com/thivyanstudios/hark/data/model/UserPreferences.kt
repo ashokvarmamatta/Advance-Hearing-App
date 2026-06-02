@@ -15,6 +15,9 @@ data class UserPreferences(
     val extraLoudness: Float = 0f,         // 0..1 platform LoudnessEnhancer (>100% boost)
     val bypassBluetoothChecks: Boolean = false,
     val transcriptModeEnabled: Boolean = false,
+    val showTranscription: Boolean = true,  // show Transcribe/History tabs (if a model is downloaded)
+    val allowBackground: Boolean = true,     // keep streaming when the app is closed
+    val proximityFocus: Float = 0.5f,        // 0 = near focus, 0.5 = neutral, 1 = far focus
     val whisperThreads: Int = 4,
     val whisperLanguage: String = "en",
     val whisperTranslate: Boolean = false,

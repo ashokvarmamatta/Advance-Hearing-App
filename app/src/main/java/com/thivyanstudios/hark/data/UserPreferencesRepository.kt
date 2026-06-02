@@ -35,6 +35,9 @@ class UserPreferencesRepository @Inject constructor(
         val NOISE_SUPPRESSION_LEVEL = floatPreferencesKey("noise_suppression_level")
         val DYNAMICS_LEVEL = floatPreferencesKey("dynamics_level")
         val EXTRA_LOUDNESS = floatPreferencesKey("extra_loudness")
+        val SHOW_TRANSCRIPTION = booleanPreferencesKey("show_transcription")
+        val ALLOW_BACKGROUND = booleanPreferencesKey("allow_background")
+        val PROXIMITY_FOCUS = floatPreferencesKey("proximity_focus")
         val NOISE_SUPPRESSION_ENABLED = booleanPreferencesKey("noise_suppression_enabled")
         val DYNAMICS_PROCESSING_ENABLED = booleanPreferencesKey("dynamics_processing_enabled")
         val BYPASS_BLUETOOTH_CHECKS = booleanPreferencesKey("bypass_bluetooth_checks")
@@ -66,6 +69,9 @@ class UserPreferencesRepository @Inject constructor(
                 noiseSuppressionLevel = preferences[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] ?: 0f,
                 dynamicsLevel = preferences[PreferenceKeys.DYNAMICS_LEVEL] ?: 0f,
                 extraLoudness = preferences[PreferenceKeys.EXTRA_LOUDNESS] ?: 0f,
+                showTranscription = preferences[PreferenceKeys.SHOW_TRANSCRIPTION] ?: true,
+                allowBackground = preferences[PreferenceKeys.ALLOW_BACKGROUND] ?: true,
+                proximityFocus = preferences[PreferenceKeys.PROXIMITY_FOCUS] ?: 0.5f,
                 noiseSuppressionEnabled = preferences[PreferenceKeys.NOISE_SUPPRESSION_ENABLED] ?: false,
                 dynamicsProcessingEnabled = preferences[PreferenceKeys.DYNAMICS_PROCESSING_ENABLED] ?: false,
                 bypassBluetoothChecks = preferences[PreferenceKeys.BYPASS_BLUETOOTH_CHECKS] ?: false,
@@ -110,6 +116,18 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setExtraLoudness(level: Float) = update {
         it[PreferenceKeys.EXTRA_LOUDNESS] = level
+    }
+
+    suspend fun setShowTranscription(show: Boolean) = update {
+        it[PreferenceKeys.SHOW_TRANSCRIPTION] = show
+    }
+
+    suspend fun setAllowBackground(allow: Boolean) = update {
+        it[PreferenceKeys.ALLOW_BACKGROUND] = allow
+    }
+
+    suspend fun setProximityFocus(focus: Float) = update {
+        it[PreferenceKeys.PROXIMITY_FOCUS] = focus
     }
 
     suspend fun setNoiseSuppressionEnabled(isEnabled: Boolean) = update {
