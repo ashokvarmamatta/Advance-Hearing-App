@@ -93,6 +93,7 @@ class MainViewModelTest {
         on { transcription } doReturn MutableStateFlow("")
         on { activeSoundEvents } doReturn MutableStateFlow<List<SoundEvent>>(emptyList())
         on { audioLevel } doReturn MutableStateFlow(0f)
+        on { soundHue } doReturn MutableStateFlow(0f)
     }
 
     @Test

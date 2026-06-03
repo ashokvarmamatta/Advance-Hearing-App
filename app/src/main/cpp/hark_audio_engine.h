@@ -27,6 +27,7 @@ public:
 
     int32_t readTranscriptionData(float *target, int32_t numFrames);
     float getTranscriptionLevel();
+    float getSoundHue();   // 0..1 spectral-character hue for the waveform colouring
 
     void setMicrophoneGain(float gain);
     void setInputGain(float gain);   // mic input sensitivity (applied before processing)
@@ -92,6 +93,10 @@ private:
 
     // Live audio level for transcription gating/visuals
     std::atomic<float> mTranscriptionLevel{0.0f};
+    // "Sound character" hue 0..1 (cheap zero-crossing-rate proxy): tonal/voiced sounds
+    // (music, speech) sit low; broadband noise/hiss sits high. Same sound -> same hue.
+    std::atomic<float> mSoundHue{0.0f};
+    int mPrevSign = 0; // audio-thread only, for ZCR
 
     // Processing state (only accessed on audio thread)
     float mEnvelope = 0.0f;

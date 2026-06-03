@@ -290,6 +290,14 @@ class AudioEngine @Inject constructor(
         return 0.0f
     }
 
+    /** 0..1 "sound character" hue (ZCR proxy): low = tonal (music/voice), high = noise. */
+    fun getSoundHue(): Float {
+        if (isNativeLibraryLoaded && nativeHandle != 0L) {
+            return try { nativeGetSoundHue(nativeHandle) } catch (e: UnsatisfiedLinkError) { 0.0f }
+        }
+        return 0.0f
+    }
+
     // --- Whisper AI Bridge ---
 
     fun initWhisper(modelPath: String): Boolean {
@@ -399,6 +407,7 @@ class AudioEngine @Inject constructor(
     private external fun nativeSetProximityFocus(handle: Long, focus: Float)
     private external fun nativeReadTranscriptionData(handle: Long, target: FloatArray, offset: Int, numFrames: Int): Int
     private external fun nativeGetTranscriptionLevel(handle: Long): Float
+    private external fun nativeGetSoundHue(handle: Long): Float
 
     private external fun nativeInitWhisper(modelPath: String): Boolean
     private external fun nativeTranscribe(audioData: FloatArray, len: Int, threads: Int, language: String, translate: Boolean): String

@@ -148,6 +148,9 @@ int32_t HarkAudioEngine::readTranscriptionData(float *target, int32_t numFrames)
 float HarkAudioEngine::getTranscriptionLevel() {
     return mTranscriptionLevel.load(std::memory_order_acquire);
 }
+float HarkAudioEngine::getSoundHue() {
+    return mSoundHue.load(std::memory_order_acquire);
+}
 
 void HarkAudioEngine::setMicrophoneGain(float gain) { mGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setInputGain(float gain) { mInputGain.store(gain, std::memory_order_release); }
@@ -216,9 +219,24 @@ void HarkAudioEngine::tapTranscription(const float *input, int32_t numFrames) {
     float transcriptionGain = currentGain * inGain * 10.0f;
     int32_t n = std::min(numFrames, kMaxFrames);
     float rawSum = 0.0f;
+    int crossings = 0;
     for (int i = 0; i < n; ++i) {
-        mGainedBuffer[i] = input[i] * transcriptionGain;  // amplified copy for Whisper
-        rawSum += input[i] * input[i];                    // level meter uses RAW mic
+        float s = input[i];
+        mGainedBuffer[i] = s * transcriptionGain;  // amplified copy for Whisper
+        float gi = s * inGain;                      // level meter reflects MIC input gain
+        rawSum += gi * gi;                          // (so the mic waveform grows with mic gain)
+        int sign = (s > 0.0f) ? 1 : (s < 0.0f ? -1 : mPrevSign);
+        if (sign != 0 && mPrevSign != 0 && sign != mPrevSign) crossings++;
+        if (sign != 0) mPrevSign = sign;
+    }
+    // Zero-crossing rate → sound-character hue. High ZCR (broadband noise/hiss) -> high hue;
+    // low ZCR (tonal music / voiced speech) -> low hue. Smoothed so a given sound is stable.
+    if (n > 0) {
+        float zcr = static_cast<float>(crossings) / static_cast<float>(n); // ~0..0.5
+        float hue = zcr * 2.5f;
+        if (hue > 1.0f) hue = 1.0f;
+        float curHue = mSoundHue.load(std::memory_order_acquire);
+        mSoundHue.store(curHue * 0.85f + hue * 0.15f, std::memory_order_release);
     }
     // Level meter reflects the actual mic input (independent of Boost/Mic sliders), so the
     // waveform stays responsive and never saturates when the gain is cranked.

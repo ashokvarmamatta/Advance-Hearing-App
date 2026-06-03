@@ -22,6 +22,7 @@ data class MainUiState(
     val transcription: String = "",
     val activeSoundEvents: List<SoundEvent> = emptyList(),
     val audioLevel: Float = 0f, // Normalized 0.0 to 1.0
+    val soundHue: Float = 0f,   // 0..1 sound-character hue for waveform colouring
     val isLoading: Boolean = true,
     val isModelAvailable: Boolean = false,
     val history: List<com.thivyanstudios.hark.data.local.TranscriptionEntity> = emptyList()

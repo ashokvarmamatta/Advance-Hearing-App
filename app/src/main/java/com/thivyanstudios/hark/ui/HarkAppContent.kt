@@ -81,6 +81,7 @@ fun HarkAppContent(
                         isModelAvailable = uiState.isModelAvailable,
                         currentOutput = uiState.currentOutput,
                         audioLevel = uiState.audioLevel,
+                        soundHue = uiState.soundHue,
                         boostGainDb = uiState.boostGainDb,
                         micInputGain = uiState.micInputGain,
                         earBalance = uiState.earBalance,

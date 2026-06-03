@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.withFrameNanos
@@ -50,6 +51,7 @@ fun HomeScreen(
     isModelAvailable: Boolean,
     currentOutput: OutputRoute = OutputRoute.NONE,
     audioLevel: Float = 0f,
+    soundHue: Float = 0f,
     boostGainDb: Float = 0f,
     micInputGain: Float = 0f,
     earBalance: Float = 0f,
@@ -219,6 +221,20 @@ fun HomeScreen(
             // (input level scaled by the current Boost + Mic + Extra-loudness gain).
             if (isStreaming) {
                 Spacer(modifier = Modifier.height(20.dp))
+                // Optional: colour the waveform by the sound's character (ZCR hue) so the
+                // same sound stays the same colour and noise vs music/voice look different.
+                var colorBySound by remember { mutableStateOf(false) }
+                // hue: tonal (music/voice, low ZCR) -> green/cyan; broadband noise -> red.
+                val soundColor = Color.hsv(((1f - soundHue.coerceIn(0f, 1f)) * 150f), 0.85f, 0.95f)
+                HarkText(
+                    text = if (colorBySound) "🎨 Colour by sound: ON" else "🎨 Colour by sound: OFF",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (colorBySound) soundColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable { colorBySound = !colorBySound }
+                        .padding(vertical = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 HarkText(
                     text = "🎙 Mic input",
                     style = MaterialTheme.typography.labelSmall,
@@ -228,12 +244,13 @@ fun HomeScreen(
                 WaveMeter(
                     level = audioLevel,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                    barColor = Color(0xFF4CAF50)
+                    barColor = if (colorBySound) soundColor else Color(0xFF4CAF50)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+                // Output = mic-level (already includes mic gain) × Boost + Extra loudness.
                 val gainFactor = Math.pow(
                     10.0,
-                    ((boostGainDb + micInputGain + extraLoudness * 12f) / 20.0)
+                    ((boostGainDb + extraLoudness * 12f) / 20.0)
                 ).toFloat()
                 val outLevel = (audioLevel * gainFactor).coerceIn(0f, 1f)
                 HarkText(
@@ -245,7 +262,7 @@ fun HomeScreen(
                 WaveMeter(
                     level = outLevel,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
-                    barColor = Color(0xFF2196F3)
+                    barColor = if (colorBySound) soundColor else Color(0xFF2196F3)
                 )
             }
 
@@ -531,9 +548,9 @@ private fun BoostControls(
             )
         }
         Slider(
-            value = micInputGain.coerceIn(-24f, 24f),
+            value = micInputGain.coerceIn(-20f, 50f),
             onValueChange = onMicGainChange,
-            valueRange = -24f..24f
+            valueRange = -20f..50f
         )
 
         Spacer(modifier = Modifier.height(8.dp))

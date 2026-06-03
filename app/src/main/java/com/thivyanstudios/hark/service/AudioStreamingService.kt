@@ -60,6 +60,9 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private val _audioLevel = MutableStateFlow(0f)
     override val audioLevel = _audioLevel.asStateFlow()
 
+    private val _soundHue = MutableStateFlow(0f)
+    override val soundHue = _soundHue.asStateFlow()
+
     private val fullTranscript = StringBuilder()
     private var lastTranscriptionTime = 0L
 
@@ -405,8 +408,8 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private fun startLevelMonitoringLoop() {
         serviceScope.launch(ioDispatcher) {
             while (_isStreaming.value) {
-                val level = audioEngine.getTranscriptionLevel()
-                _audioLevel.value = level
+                _audioLevel.value = audioEngine.getTranscriptionLevel()
+                _soundHue.value = audioEngine.getSoundHue()
                 kotlinx.coroutines.delay(50) // 20fps for UI smoothness
             }
         }

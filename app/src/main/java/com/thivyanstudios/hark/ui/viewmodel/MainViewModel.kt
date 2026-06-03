@@ -62,7 +62,8 @@ class MainViewModel @Inject constructor(
                     userPreferencesRepository.userPreferencesFlow,
                     transcriptionRepository.allTranscriptions,
                     whisperModelManager.modelStoreUpdateTrigger,
-                    service.currentOutput
+                    service.currentOutput,
+                    service.soundHue
                 ) { args ->
                     val isStreaming = args[0] as Boolean
                     val hearingAidConnected = args[1] as Boolean
@@ -75,6 +76,7 @@ class MainViewModel @Inject constructor(
                     val history = args[6] as List<com.thivyanstudios.hark.data.local.TranscriptionEntity>
                     // args[7] is modelStoreUpdateTrigger
                     val currentOutput = args[8] as OutputRoute
+                    val soundHue = args[9] as Float
 
                     val isModelAvailable = whisperModelManager.availableModels.any {
                         whisperModelManager.isModelDownloaded(it)
@@ -100,6 +102,7 @@ class MainViewModel @Inject constructor(
                         transcription = transcription,
                         activeSoundEvents = activeSoundEvents,
                         audioLevel = audioLevel,
+                        soundHue = soundHue,
                         isLoading = false,
                         isModelAvailable = isModelAvailable,
                         history = history

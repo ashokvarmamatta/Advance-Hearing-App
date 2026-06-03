@@ -23,6 +23,7 @@ interface AudioStreamingController {
     val transcription: StateFlow<String>
     val activeSoundEvents: StateFlow<List<SoundEvent>>
     val audioLevel: StateFlow<Float>
+    val soundHue: StateFlow<Float>
 
     fun startStreaming()
     fun stopStreaming()
