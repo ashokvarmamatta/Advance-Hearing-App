@@ -6,7 +6,8 @@ data class MainUiState(
     val isStreaming: Boolean = false,
     val hearingAidConnected: Boolean = false,
     val currentOutput: OutputRoute = OutputRoute.NONE,
-    val boostGainDb: Float = 0f,    // microphone gain in dB (the "Boost" slider)
+    val boostGainDb: Float = 0f,    // makeup/output gain in dB (the "Boost" slider)
+    val micInputGain: Float = 0f,   // mic input sensitivity in dB (the "Microphone" slider)
     val earBalance: Float = 0f,     // -1 left .. +1 right
     val noiseSuppressionLevel: Float = 0f, // 0..1
     val dynamicsLevel: Float = 0f,         // 0..1

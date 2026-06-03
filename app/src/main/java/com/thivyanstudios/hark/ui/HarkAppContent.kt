@@ -48,6 +48,7 @@ fun HarkAppContent(
     val currentRoute = navBackStackEntry?.destination?.route ?: Navigation.ROUTE_HOME
     
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val isRecording by mainViewModel.isRecording.collectAsStateWithLifecycle()
     val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -79,7 +80,9 @@ fun HarkAppContent(
                         hapticFeedbackEnabled = uiState.hapticFeedbackEnabled,
                         isModelAvailable = uiState.isModelAvailable,
                         currentOutput = uiState.currentOutput,
+                        audioLevel = uiState.audioLevel,
                         boostGainDb = uiState.boostGainDb,
+                        micInputGain = uiState.micInputGain,
                         earBalance = uiState.earBalance,
                         noiseSuppressionLevel = uiState.noiseSuppressionLevel,
                         dynamicsLevel = uiState.dynamicsLevel,
@@ -92,7 +95,12 @@ fun HarkAppContent(
                         onDynamicsChange = { mainViewModel.setDynamics(it) },
                         onExtraLoudnessChange = { mainViewModel.setExtraLoudness(it) },
                         onProximityChange = { mainViewModel.setProximityFocus(it) },
-                        onDeviceVolumeChange = { mainViewModel.setDeviceVolume(it) }
+                        onDeviceVolumeChange = { mainViewModel.setDeviceVolume(it) },
+                        onMicGainChange = { mainViewModel.setMicGain(it) },
+                        onResetControls = { mainViewModel.resetAudioControls() },
+                        isRecording = isRecording,
+                        onToggleRecording = { mainViewModel.toggleRecording() },
+                        onExportRecording = { mainViewModel.exportRecordings() }
                     )
                 }
                 composable(Navigation.ROUTE_TRANSCRIBE) {

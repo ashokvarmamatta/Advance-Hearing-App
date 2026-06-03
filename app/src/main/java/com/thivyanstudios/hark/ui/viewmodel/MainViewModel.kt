@@ -85,6 +85,7 @@ class MainViewModel @Inject constructor(
                         hearingAidConnected = hearingAidConnected,
                         currentOutput = currentOutput,
                         boostGainDb = prefs.microphoneGain,
+                        micInputGain = prefs.micInputGain,
                         earBalance = prefs.earBalance,
                         noiseSuppressionLevel = prefs.noiseSuppressionLevel,
                         dynamicsLevel = prefs.dynamicsLevel,
@@ -116,6 +117,7 @@ class MainViewModel @Inject constructor(
                     
                     MainUiState(
                         boostGainDb = prefs.microphoneGain,
+                        micInputGain = prefs.micInputGain,
                         earBalance = prefs.earBalance,
                         noiseSuppressionLevel = prefs.noiseSuppressionLevel,
                         dynamicsLevel = prefs.dynamicsLevel,
@@ -205,6 +207,25 @@ class MainViewModel @Inject constructor(
     fun setDeviceVolume(fraction: Float) {
         audioEngine.setDeviceVolume(fraction)
     }
+
+    /** Mic input sensitivity in dB (the "Microphone" slider). */
+    fun setMicGain(db: Float) {
+        viewModelScope.launch { userPreferencesRepository.setMicInputGain(db) }
+    }
+
+    /** Reset all Home audio sliders to their defaults. */
+    fun resetAudioControls() {
+        viewModelScope.launch { userPreferencesRepository.resetAudioControls() }
+    }
+
+    /** Diagnostic recording (raw mic + processed output to WAV) — active only while streaming. */
+    val isRecording: StateFlow<Boolean> = audioEngine.isRecording
+
+    fun toggleRecording() {
+        if (audioEngine.isRecording.value) audioEngine.stopRecording() else audioEngine.startRecording()
+    }
+
+    fun exportRecordings() = audioEngine.exportRecordings()
 
     fun showPermissionsRequiredMessage(message: String) {
         HarkLog.w("MainViewModel", "Showing permissions required message")

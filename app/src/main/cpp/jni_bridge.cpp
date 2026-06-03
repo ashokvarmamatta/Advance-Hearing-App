@@ -43,6 +43,15 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetMicrophoneGain(JNIEnv *e
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetInputGain(JNIEnv *env, jobject thiz, jlong handle, jfloat gain) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) {
+        engine->setInputGain(gain);
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetAmbientGain(JNIEnv *env, jobject thiz, jlong handle, jfloat gain) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
     if (engine) {
@@ -139,6 +148,28 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeGetOutputSessionId(JNIEnv *
         return (jint) engine->getOutputSessionId();
     }
     return -1;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeStartRecording(JNIEnv *env, jobject thiz, jlong handle, jstring micPath, jstring outPath, jint rate) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (!engine) return JNI_FALSE;
+    const char *mic = env->GetStringUTFChars(micPath, nullptr);
+    const char *out = env->GetStringUTFChars(outPath, nullptr);
+    bool ok = engine->startRecording(mic, out, rate);
+    env->ReleaseStringUTFChars(micPath, mic);
+    env->ReleaseStringUTFChars(outPath, out);
+    return (jboolean) ok;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeStopRecording(JNIEnv *env, jobject thiz, jlong handle) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) {
+        engine->stopRecording();
+    }
 }
 
 extern "C"

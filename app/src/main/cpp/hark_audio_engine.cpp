@@ -6,6 +6,21 @@
 
 #define TAG "HarkAudioEngine"
 
+// Oboe's official FullDuplexStream handles input/output synchronisation (drain, cushion,
+// equilibrium) — the robust replacement for the old two-stream + FIFO design.
+class HarkDuplex : public oboe::FullDuplexStream {
+public:
+    explicit HarkDuplex(HarkAudioEngine *engine) : mEngine(engine) {}
+    oboe::DataCallbackResult onBothStreamsReady(
+            const void *inputData, int numInputFrames,
+            void *outputData, int numOutputFrames) override {
+        return mEngine->processDuplex(static_cast<const float *>(inputData), numInputFrames,
+                                      static_cast<float *>(outputData), numOutputFrames);
+    }
+private:
+    HarkAudioEngine *mEngine;
+};
+
 HarkAudioEngine::HarkAudioEngine() = default;
 
 HarkAudioEngine::~HarkAudioEngine() {
@@ -29,73 +44,82 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     mProxFast = 0.0f;
     mProxSlow = 0.0f;
     mProxNear = 0.5f;
+    mPreviousXRuns = 0;
 
-    // Configure the noise-reduction stage for this rate (mono). Done here, off the
-    // audio callback hot path. Pass-through unless a denoiser library is compiled in.
+    // Noise-reduction stage (RNNoise). Configure off the audio hot path.
     mEnhancer.configure(sampleRate, 1);
     mEnhancer.setMode(mIsNoiseSuppressionEnabled.load(std::memory_order_acquire)
-                          ? hark::NrMode::Both
+                          ? hark::NrMode::Rnnoise
                           : hark::NrMode::Off);
 
-    uint32_t fifoCapacity = static_cast<uint32_t>(framesPerBurst) * 8;
-    mFifoBuffer = std::make_unique<oboe::FifoBuffer>(sizeof(float), fifoCapacity);
-
-    // Whisper.cpp usually expects 16kHz audio.
-    // 16000 * 10 seconds = 160000 samples capacity.
+    // Whisper.cpp expects 16 kHz; 10 s capacity.
     mTranscriptionFifo = std::make_unique<oboe::FifoBuffer>(sizeof(float), 160000);
 
+    mDuplex = std::make_unique<HarkDuplex>(this);
+
+    // ---- FULL-DUPLEX: open OUTPUT first; its callback is the FullDuplexStream ----
+    oboe::AudioStreamBuilder outBuilder;
+    outBuilder.setDirection(oboe::Direction::Output)
+            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
+            ->setSharingMode(oboe::SharingMode::Exclusive)
+            ->setFormat(oboe::AudioFormat::Float)
+            ->setChannelCount(oboe::ChannelCount::Stereo) // mono mic duplicated to L/R
+            ->setSampleRate(sampleRate)
+            ->setDataCallback(mDuplex.get())
+            ->setErrorCallback(this);
+
+    if (mUseSessionEffects.load(std::memory_order_acquire)) {
+        outBuilder.setSessionId(oboe::SessionId::Allocate);
+    }
+
+    oboe::Result result = outBuilder.openStream(mOutStream);
+    if (result != oboe::Result::OK) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening output stream: %s", oboe::convertToText(result));
+        return false;
+    }
+
+    int32_t actualRate = mOutStream->getSampleRate();
+    int32_t outBurst = mOutStream->getFramesPerBurst();
+    mSampleRate = actualRate;
+    mOutStream->setBufferSizeInFrames(outBurst * 2);
+
+    mOutputSessionId = mUseSessionEffects.load(std::memory_order_acquire)
+                       ? static_cast<int32_t>(mOutStream->getSessionId())
+                       : -1;
+
+    // ---- open INPUT second, with NO data callback (FullDuplexStream reads it) ----
     oboe::AudioStreamBuilder inBuilder;
     inBuilder.setDirection(oboe::Direction::Input)
             ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
             ->setSharingMode(oboe::SharingMode::Exclusive)
             ->setFormat(oboe::AudioFormat::Float)
             ->setChannelCount(oboe::ChannelCount::Mono)
-            ->setSampleRate(sampleRate)
-            ->setInputPreset(oboe::InputPreset::VoiceCommunication)
-            ->setDataCallback(this)
+            ->setSampleRate(actualRate)
+            // NOT VoiceCommunication: that routes through the telephony/comms path, which
+            // (with our playback active) makes the OS mute the uplink mic — the cause of
+            // the silent/flat-waveform bug. VoiceRecognition captures ambient with minimal
+            // processing and is widely supported.
+            ->setInputPreset(oboe::InputPreset::VoiceRecognition)
+            ->setBufferCapacityInFrames(mOutStream->getBufferCapacityInFrames() * 2)
             ->setErrorCallback(this);
 
-    oboe::Result result = inBuilder.openStream(mInStream);
+    result = inBuilder.openStream(mInStream);
     if (result != oboe::Result::OK) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening input stream: %s", oboe::convertToText(result));
-        return false;
-    }
-
-    oboe::AudioStreamBuilder outBuilder;
-    outBuilder.setDirection(oboe::Direction::Output)
-            ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-            ->setSharingMode(oboe::SharingMode::Exclusive)
-            ->setFormat(oboe::AudioFormat::Float)
-            // Stereo output so we can steer level to each ear independently.
-            ->setChannelCount(oboe::ChannelCount::Stereo)
-            ->setSampleRate(sampleRate)
-            ->setDataCallback(this)
-            ->setErrorCallback(this);
-
-    // Opt-in: allocate a session id so Java audio effects (LoudnessEnhancer etc.) can
-    // attach. Only when the user enabled extra loudness — otherwise keep the fast path.
-    if (mUseSessionEffects.load(std::memory_order_acquire)) {
-        outBuilder.setSessionId(oboe::SessionId::Allocate);
-    }
-
-    result = outBuilder.openStream(mOutStream);
-    if (result != oboe::Result::OK) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening output stream: %s", oboe::convertToText(result));
         closeStreams();
         return false;
     }
 
-    mOutStream->setBufferSizeInFrames(framesPerBurst * 2);
+    mDuplex->setSharedInputStream(mInStream);
+    mDuplex->setSharedOutputStream(mOutStream);
+    mDuplex->setNumInputBurstsCushion(1); // stability over absolute-lowest latency
 
-    // Capture the allocated output session id (if any) for Java-side effect attachment.
-    mOutputSessionId = mUseSessionEffects.load(std::memory_order_acquire)
-                       ? static_cast<int32_t>(mOutStream->getSessionId())
-                       : -1;
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Output session id: %d", mOutputSessionId);
-
-    mInStream->requestStart();
-    mOutStream->requestStart();
-
+    result = mDuplex->start(); // starts input then output, with drain/cushion warm-up
+    if (result != oboe::Result::OK) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "FullDuplex start failed: %s", oboe::convertToText(result));
+        closeStreams();
+        return false;
+    }
     return true;
 }
 
@@ -105,8 +129,12 @@ void HarkAudioEngine::stop() {
 }
 
 void HarkAudioEngine::closeStreams() {
+    if (mDuplex) mDuplex->stop();
     if (mOutStream) { mOutStream->stop(); mOutStream->close(); mOutStream.reset(); }
     if (mInStream) { mInStream->stop(); mInStream->close(); mInStream.reset(); }
+    mDuplex.reset();   // releases its shared_ptr copies of the streams
+    mInputRec.stop();
+    mOutputRec.stop();
     mTranscriptionFifo.reset();
     mFifoBuffer.reset();
     mOutputSessionId = -1;
@@ -122,6 +150,7 @@ float HarkAudioEngine::getTranscriptionLevel() {
 }
 
 void HarkAudioEngine::setMicrophoneGain(float gain) { mGain.store(gain, std::memory_order_release); }
+void HarkAudioEngine::setInputGain(float gain) { mInputGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setAmbientGain(float gain) { mAmbientGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setNoiseSuppressionEnabled(bool enabled) {
     setNoiseSuppressionLevel(enabled ? 1.0f : 0.0f);
@@ -132,11 +161,9 @@ void HarkAudioEngine::setNoiseSuppressionLevel(float amount) {
     mNoiseSuppressionAmount.store(amount, std::memory_order_release);
     bool on = amount > 0.001f;
     mIsNoiseSuppressionEnabled.store(on, std::memory_order_release);
-    // Drives the neural/classical denoiser stage...
-    mEnhancer.setMode(on ? hark::NrMode::Both : hark::NrMode::Off);
-    // ...and the noise gate gets stronger as suppression increases, so cranking the
-    // boost never amplifies the noise floor between words.
-    mNoiseGateThreshold.store(amount * 0.025f, std::memory_order_release);
+    // RNNoise only (never stack two suppressors). The slider controls the dry/wet
+    // MIX in the callback, NOT a gate — so it can never mute speech.
+    mEnhancer.setMode(on ? hark::NrMode::Rnnoise : hark::NrMode::Off);
 }
 void HarkAudioEngine::setEarBalance(float balance) {
     if (balance < -1.0f) balance = -1.0f;
@@ -166,126 +193,126 @@ void HarkAudioEngine::setUseSessionEffects(bool enabled) {
 int32_t HarkAudioEngine::getOutputSessionId() const {
     return mOutputSessionId;
 }
+bool HarkAudioEngine::startRecording(const char *micPath, const char *outPath, int32_t rate) {
+    bool a = mInputRec.start(micPath, static_cast<uint32_t>(rate));
+    bool b = mOutputRec.start(outPath, static_cast<uint32_t>(rate));
+    return a && b;
+}
+void HarkAudioEngine::stopRecording() {
+    mInputRec.stop();
+    mOutputRec.stop();
+}
+bool HarkAudioEngine::isRecording() const {
+    return mInputRec.active() || mOutputRec.active();
+}
 void HarkAudioEngine::setTranscriptModeEnabled(bool enabled) {
     mIsTranscriptModeEnabled.store(enabled, std::memory_order_release);
 }
 
-oboe::DataCallbackResult HarkAudioEngine::onAudioReady(
-        oboe::AudioStream *audioStream,
-        void *audioData,
-        int32_t numFrames) {
+// Feed the 16 kHz transcription tap + update the RMS level meter from mic input.
+void HarkAudioEngine::tapTranscription(const float *input, int32_t numFrames) {
+    float currentGain = mGain.load(std::memory_order_acquire);
+    float inGain = mInputGain.load(std::memory_order_acquire);
+    float transcriptionGain = currentGain * inGain * 10.0f;
+    int32_t n = std::min(numFrames, kMaxFrames);
+    float sumSquares = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        float sample = input[i] * transcriptionGain;
+        mGainedBuffer[i] = sample;
+        sumSquares += sample * sample;
+    }
+    float rms = (n > 0) ? std::sqrt(sumSquares / static_cast<float>(n)) : 0.0f;
+    float alpha = 0.1f;
+    float cur = mTranscriptionLevel.load(std::memory_order_acquire);
+    mTranscriptionLevel.store(cur * (1.0f - alpha) + rms * alpha, std::memory_order_release);
+    pushToTranscriptionFifo(mGainedBuffer, n);
+}
 
-    if (audioStream->getDirection() == oboe::Direction::Input) {
-        mFifoBuffer->write(audioData, numFrames);
+oboe::DataCallbackResult HarkAudioEngine::processDuplex(
+        const float *input, int numInputFrames,
+        float *output, int numOutputFrames) {
 
-        // Apply gain to transcription data as well so Whisper gets a usable signal
-        float currentGain = mGain.load(std::memory_order_acquire);
-        auto *inputData = static_cast<const float*>(audioData);
+    int32_t channels = mOutStream ? mOutStream->getChannelCount() : 2;
+    if (channels < 1) channels = 1;
 
-        // Boost gain specifically for transcription on emulators if needed
-        float transcriptionGain = currentGain * 10.0f;
+    // FullDuplexStream already silenced `output`. n = frames we can actually process.
+    int n = std::min(std::min(numInputFrames, numOutputFrames), kMaxFrames);
+    if (n <= 0 || input == nullptr) {
+        return oboe::DataCallbackResult::Continue;
+    }
 
-        float sumSquares = 0.0f;
-        int32_t framesToProcess = std::min(numFrames, kMaxFrames);
-        for (int i = 0; i < framesToProcess; ++i) {
-            float sample = inputData[i] * transcriptionGain;
-            mGainedBuffer[i] = sample;
-            sumSquares += sample * sample;
+    // Transcription tap + level meter from the raw mic.
+    tapTranscription(input, n);
+    mInputRec.push(input, n);   // record raw mic (no-op unless recording)
+
+    if (mIsTranscriptModeEnabled.load(std::memory_order_acquire)) {
+        return oboe::DataCallbackResult::Continue; // monitor stays silent in transcript mode
+    }
+
+    float currentGain = mGain.load(std::memory_order_acquire);
+    float currentAmbientGain = mAmbientGain.load(std::memory_order_acquire);
+    float nsAmount = mNoiseSuppressionAmount.load(std::memory_order_acquire);  // 0..1
+    float dynAmount = mDynamicsAmount.load(std::memory_order_acquire);          // 0..1
+    bool nsEnabled = nsAmount > 0.001f;
+    float balance = mEarBalance.load(std::memory_order_acquire); // -1 L .. +1 R
+
+    float gainL = currentGain * (balance > 0.0f ? (1.0f - balance) : 1.0f);
+    float gainR = currentGain * (balance < 0.0f ? (1.0f + balance) : 1.0f);
+
+    // RNNoise: keep a dry copy, denoise into mInputScratch, then mix dry/wet so quiet
+    // speech is never fully removed (wet capped at 0.6 -> at least 40% dry).
+    float wet = 0.0f;
+    if (nsEnabled) {
+        for (int i = 0; i < n; ++i) mInputScratch[i] = input[i];
+        mEnhancer.process(mInputScratch, n);   // mInputScratch now = wet (denoised)
+        wet = 0.6f * nsAmount;
+    }
+
+    float inGain = mInputGain.load(std::memory_order_acquire);
+    for (int i = 0; i < n; i++) {
+        float dry = input[i] * inGain;
+        float wetS = mInputScratch[i] * inGain;
+        float den = nsEnabled ? (dry * (1.0f - wet) + wetS * wet) : dry;
+
+        float hp = applySpeechEnhancement(den);   // gentle fixed ~110 Hz high-pass
+        float px = applyProximity(hp);             // near/far focus (neutral = passthrough)
+        float comp = applyWdrc(px, dynAmount);      // gentle WDRC
+
+        float ambientSignal = dry * currentAmbientGain;
+        float mixL = comp * gainL + ambientSignal;
+        float mixR = comp * gainR + ambientSignal;
+
+        float peak = std::max(std::fabs(mixL), std::fabs(mixR));
+        if (peak > 1e-6f) {
+            float lim = applySoftKneeLimiter(peak);
+            float g = lim / peak;
+            mixL *= g;
+            mixR *= g;
         }
+        mixL = std::clamp(mixL, -1.0f, 1.0f);
+        mixR = std::clamp(mixR, -1.0f, 1.0f);
 
-        // Calculate RMS level for visualization/gating
-        float rms = std::sqrt(sumSquares / static_cast<float>(framesToProcess));
-
-        // Exponential moving average for smoothing the level
-        float alpha = 0.1f;
-        float currentLevel = mTranscriptionLevel.load(std::memory_order_acquire);
-        mTranscriptionLevel.store(currentLevel * (1.0f - alpha) + rms * alpha, std::memory_order_release);
-
-        pushToTranscriptionFifo(mGainedBuffer, framesToProcess);
-    } else {
-        auto *outputData = static_cast<float *>(audioData);
-        int32_t channels = audioStream->getChannelCount();   // usually 2 (stereo)
-        if (channels < 1) channels = 1;
-        int32_t totalSamples = numFrames * channels;
-
-        if (mIsTranscriptModeEnabled.load(std::memory_order_acquire)) {
-            std::fill_n(outputData, totalSamples, 0.0f);
-            return oboe::DataCallbackResult::Continue;
-        }
-
-        // FIFO holds MONO mic samples; read mono then expand to the output layout.
-        int32_t monoFrames = std::min(numFrames, kMaxFrames);
-        int32_t framesRead = mFifoBuffer->read(mMonoOut, monoFrames);
-
-        float currentGain = mGain.load(std::memory_order_acquire);
-        float currentAmbientGain = mAmbientGain.load(std::memory_order_acquire);
-        float nsAmount = mNoiseSuppressionAmount.load(std::memory_order_acquire);  // 0..1
-        float dynAmount = mDynamicsAmount.load(std::memory_order_acquire);          // 0..1
-        bool nsEnabled = nsAmount > 0.001f;
-        float balance = mEarBalance.load(std::memory_order_acquire); // -1 L .. +1 R
-
-        // Per-ear gains: attenuate the opposite ear as the slider moves.
-        float gainL = currentGain * (balance > 0.0f ? (1.0f - balance) : 1.0f);
-        float gainR = currentGain * (balance < 0.0f ? (1.0f + balance) : 1.0f);
-
-        if (framesRead > 0) {
-            // NOISE REDUCTION stage: neural/classical denoiser in place (mono) before gain.
-            // Pass-through until a lib is vendored (see cpp/enhance/).
-            if (nsEnabled) {
-                mEnhancer.process(mMonoOut, framesRead);
-            }
-
-            for (int i = 0; i < framesRead; i++) {
-                float rawSample = mMonoOut[i];
-
-                // 1. Speech enhancement (high-pass), blended by the suppression amount.
-                //    Called every sample so the filter state stays continuous.
-                float enhanced = applySpeechEnhancement(rawSample);
-                float processedSample = rawSample + nsAmount * (enhanced - rawSample);
-
-                // 2. Noise gate: stop the boost from amplifying the noise floor.
-                processedSample = applyNoiseGate(processedSample);
-
-                // 2b. Near/far mic focus (emphasise close voice vs a distant TV).
-                processedSample = applyProximity(processedSample);
-
-                // 3. WDRC: upward compression — lift quiet speech a lot, loud sounds little.
-                //    This is the "advanced" boost (a flat volume slider can't do this).
-                processedSample = applyWdrc(processedSample, dynAmount);
-
-                float ambientSignal = rawSample * currentAmbientGain;
-                float mixL = processedSample * gainL + ambientSignal;
-                float mixR = processedSample * gainR + ambientSignal;
-
-                // 4. SAFETY: a soft-knee limiter ALWAYS runs (the big boost can overshoot),
-                //    computed on a mono reference and applied equally to both ears.
-                {
-                    float monoRef = processedSample * currentGain + ambientSignal;
-                    float limited = applySoftKneeLimiter(monoRef);
-                    float reduction = (std::fabs(monoRef) > 1e-6f) ? (limited / monoRef) : 1.0f;
-                    mixL *= reduction;
-                    mixR *= reduction;
-                }
-                mixL = std::clamp(mixL, -1.0f, 1.0f);
-                mixR = std::clamp(mixR, -1.0f, 1.0f);
-
-                if (channels >= 2) {
-                    outputData[i * channels] = mixL;
-                    outputData[i * channels + 1] = mixR;
-                    for (int c = 2; c < channels; ++c) outputData[i * channels + c] = mixL;
-                } else {
-                    outputData[i] = 0.5f * (mixL + mixR); // mono fallback
-                }
-            }
-
-            if (framesRead < numFrames) {
-                std::fill_n(outputData + framesRead * channels,
-                            (numFrames - framesRead) * channels, 0.0f);
-            }
+        if (channels >= 2) {
+            output[i * channels] = mixL;
+            output[i * channels + 1] = mixR;
+            for (int c = 2; c < channels; ++c) output[i * channels + c] = mixL;
         } else {
-            std::fill_n(outputData, totalSamples, 0.0f);
+            output[i] = 0.5f * (mixL + mixR);
+        }
+        mMonoOut[i] = 0.5f * (mixL + mixR); // mono copy for the output recorder
+    }
+    mOutputRec.push(mMonoOut, n);  // record processed output (no-op unless recording)
+    // Frames beyond n are already silent (FullDuplexStream memset the output buffer).
+
+    if (mOutStream) {
+        auto xr = mOutStream->getXRunCount();
+        if (xr && xr.value() > mPreviousXRuns) {
+            mPreviousXRuns = xr.value();
+            int32_t newSize = mOutStream->getBufferSizeInFrames() + mOutStream->getFramesPerBurst();
+            mOutStream->setBufferSizeInFrames(newSize);
         }
     }
+
     return oboe::DataCallbackResult::Continue;
 }
 
@@ -308,28 +335,27 @@ void HarkAudioEngine::pushToTranscriptionFifo(const float* data, int32_t numFram
     if (resampledCount > 0) {
         int32_t written = mTranscriptionFifo->write(mResampleBuffer, resampledCount);
         if (written < resampledCount) {
-            // FIFO overflow - clear it to avoid stale data
-            // Reading in larger chunks is more efficient than sample-by-sample
             float dump[256];
-            while(mTranscriptionFifo->read(dump, 256) > 0);
+            while (mTranscriptionFifo->read(dump, 256) > 0);
         }
     }
 }
 
-
+// Gentle 1st-order high-pass (~110 Hz @ 48 kHz) — removes rumble/handling noise
+// without thinning the voice. (a = exp(-2*pi*fc/fs) ≈ 0.9857.)
 float HarkAudioEngine::applySpeechEnhancement(float input) {
-    // Simple DC-offset / High-pass filter to reduce low-end rumble
-    float output = input - mPrevInput + 0.95f * mPrevOutput;
+    const float a = 0.9857f;
+    float output = a * (mPrevOutput + input - mPrevInput);
     mPrevInput = input;
     mPrevOutput = output;
     return output;
 }
 
 float HarkAudioEngine::applySoftKneeLimiter(float input) {
-    const float threshold = 0.8f;
+    const float threshold = 0.89f;   // ~ -1 dBFS
     const float kneeWidth = 0.2f;
-    const float attack = 0.01f;
-    const float release = 0.1f;
+    const float attack = 0.2f;       // fast attack on the magnitude envelope
+    const float release = 0.02f;     // ~ smooth release
     float absInput = std::abs(input);
 
     if (absInput > mEnvelope) {
@@ -346,65 +372,50 @@ float HarkAudioEngine::applySoftKneeLimiter(float input) {
     return input * (1.0f - reduction / mEnvelope);
 }
 
+// Retained for compatibility; no longer used (the hard gate muted speech).
 float HarkAudioEngine::applyNoiseGate(float input) {
-    float thr = mNoiseGateThreshold.load(std::memory_order_acquire);
-    if (thr <= 0.0f) return input;
-    float a = std::fabs(input);
-    // Fast attack so speech opens the gate instantly; slow release so it doesn't chatter.
-    if (a > mGateEnv) mGateEnv = a * 0.5f + mGateEnv * 0.5f;
-    else              mGateEnv = a * 0.02f + mGateEnv * 0.98f;
-    float target = (mGateEnv >= thr) ? 1.0f : 0.0f;
-    // Smooth the gate gain to avoid clicks.
-    mGateGain += (target - mGateGain) * 0.05f;
-    return input * mGateGain;
+    return input;
 }
 
-// Wide Dynamic Range Compression (upward): boost quiet sounds toward a target level so
-// soft speech becomes clearly audible, while loud sounds are left alone (the limiter caps
-// them). `amount` (0..1) sets how aggressively quiet sounds are lifted. This is the core
-// hearing-aid behaviour from the research — a plain gain slider cannot do this.
+// Gentle WDRC: lift soft sounds toward a target, but only modestly (≤ ~3.5x) so it
+// doesn't pump or amplify the noise floor. `amount` (0..1) = depth.
 float HarkAudioEngine::applyWdrc(float input, float amount) {
     if (amount <= 0.001f) return input;
     float a = std::fabs(input);
-    // Envelope follower: fast attack, slow release.
-    if (a > mWdrcEnv) mWdrcEnv = a * 0.3f + mWdrcEnv * 0.7f;
-    else              mWdrcEnv = a * 0.05f + mWdrcEnv * 0.95f;
+    if (a > mWdrcEnv) mWdrcEnv = a * 0.2f + mWdrcEnv * 0.8f;        // attack
+    else              mWdrcEnv = a * 0.02f + mWdrcEnv * 0.98f;       // slow release
 
-    const float target = 0.2f;     // desired level for quiet speech
-    const float floorEnv = 0.0008f; // below this it's noise — leave it to the gate
+    const float target = 0.15f;
+    const float floorEnv = 0.002f; // below this it's the noise floor — don't lift it
     float env = mWdrcEnv;
     if (env < floorEnv) return input;
 
-    float g = target / env;        // > 1 when the signal is quieter than the target
-    if (g < 1.0f) g = 1.0f;        // never attenuate here (that's the limiter's job)
-    float maxG = 1.0f + amount * 7.0f; // up to ~8x extra lift for very quiet sounds
+    float g = target / env;
+    if (g < 1.0f) g = 1.0f;
+    float maxG = 1.0f + amount * 2.5f;  // up to ~3.5x (+11 dB) — gentle, no distortion
     if (g > maxG) g = maxG;
-    g = 1.0f + amount * (g - 1.0f); // scale the lift by the slider
+    g = 1.0f + amount * (g - 1.0f);
     return input * g;
 }
 
-// Near/far "mic focus" from a single mono mic (see docs/research). Distance leaves
-// monaural cues: near sounds are LOUDER (inverse-square) and DRIER (high direct-to-
-// reverberant ratio); far sounds are quieter and more reverberant. We estimate
-// "nearness" from a level cue + a DRR proxy (fast/slow envelope ratio), then tilt the
-// gain toward whichever end the focus slider selects (±9 dB, centre = no change).
+// Near/far "mic focus" from a single mono mic. Near = louder + drier (high DRR);
+// far = quieter + reverberant. Estimate nearness (level + fast/slow-envelope ratio),
+// then tilt gain ±9 dB toward the slider's end. Neutral centre = passthrough.
 float HarkAudioEngine::applyProximity(float input) {
     float focus = mProximityFocus.load(std::memory_order_acquire); // -1 far .. +1 near
-    if (focus > -0.02f && focus < 0.02f) return input;             // neutral = passthrough
+    if (focus > -0.02f && focus < 0.02f) return input;
 
     float a = std::fabs(input);
-    // Fast env tracks direct/transient energy; slow env tracks the reverberant floor.
     mProxFast += (a > mProxFast ? 0.30f : 0.02f) * (a - mProxFast);
     mProxSlow += (a > mProxSlow ? 0.01f : 0.0015f) * (a - mProxSlow);
 
-    float drr = mProxFast / (mProxSlow + 1e-6f);                   // ~1 far, >~2 near
+    float drr = mProxFast / (mProxSlow + 1e-6f);
     float lvlDb = 20.0f * std::log10(mProxFast + 1e-6f);
-    float lvlNear = std::clamp((lvlDb + 50.0f) / 40.0f, 0.0f, 1.0f); // -50dB->far .. -10dB->near
+    float lvlNear = std::clamp((lvlDb + 50.0f) / 40.0f, 0.0f, 1.0f);
     float drrNear = std::clamp((drr - 1.2f) / 1.8f, 0.0f, 1.0f);
-    float nearness = 0.6f * lvlNear + 0.4f * drrNear;             // level-dominant fusion
-    mProxNear += 0.0007f * (nearness - mProxNear);               // ~30 ms smoothing
+    float nearness = 0.6f * lvlNear + 0.4f * drrNear;
+    mProxNear += 0.0007f * (nearness - mProxNear);
 
-    // emphasis > 0 when the frame's class matches the slider's focus.
     float emphasis = focus * (2.0f * mProxNear - 1.0f);
     float gainDb = 9.0f * emphasis;
     return input * std::pow(10.0f, gainDb / 20.0f);

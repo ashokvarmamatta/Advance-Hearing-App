@@ -210,23 +210,16 @@ class AudioStreamingService : Service(), AudioStreamingController {
                 }
                 lastSelectedModelId = newModelId
 
-                val gain = 10.0.pow(prefs.microphoneGain / 20.0).toFloat()
+                // Boost + Extra loudness are both makeup gain in dB (LoudnessEnhancer was
+                // unreliable on the Oboe path, so loudness is done in our own DSP instead).
+                val gainDb = prefs.microphoneGain + prefs.extraLoudness * 12f
+                val gain = 10.0.pow(gainDb / 20.0).toFloat()
                 audioEngine.setMicrophoneGain(gain)
+                audioEngine.setInputGain(10.0.pow(prefs.micInputGain / 20.0).toFloat())
                 audioEngine.setEarBalance(prefs.earBalance)
                 audioEngine.setNoiseSuppressionLevel(prefs.noiseSuppressionLevel)
                 audioEngine.setDynamicsLevel(prefs.dynamicsLevel)
-
-                // Extra loudness uses the platform LoudnessEnhancer, which needs an
-                // allocated output session. Toggling that on/off changes the stream
-                // config, so restart if it flips while streaming.
-                val useSessionEffects = prefs.extraLoudness > 0f
-                audioEngine.setUseSessionEffects(useSessionEffects)
-                audioEngine.setExtraLoudness(prefs.extraLoudness)
-                if (lastUseSessionEffects != null && useSessionEffects != lastUseSessionEffects && _isStreaming.value) {
-                    HarkLog.i(TAG, "Extra-loudness mode changed, restarting stream")
-                    stopStreaming()
-                }
-                lastUseSessionEffects = useSessionEffects
+                audioEngine.setUseSessionEffects(false)
                 audioEngine.setTranscriptModeEnabled(prefs.transcriptModeEnabled)
             }
             .launchIn(serviceScope)
@@ -310,6 +303,14 @@ class AudioStreamingService : Service(), AudioStreamingController {
         
         HarkLog.i(TAG, "Starting streaming")
         _isStreaming.value = true
+
+        // Make sure the system mic isn't muted, and stay in NORMAL mode (not a comms/call
+        // mode that would gate the uplink mic).
+        runCatching {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            if (am.isMicrophoneMute) am.isMicrophoneMute = false
+            am.mode = AudioManager.MODE_NORMAL
+        }
 
         serviceScope.launch {
             try {

@@ -3,7 +3,11 @@ package com.thivyanstudios.hark.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -26,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.thivyanstudios.hark.R
@@ -44,7 +49,9 @@ fun HomeScreen(
     hapticFeedbackEnabled: Boolean,
     isModelAvailable: Boolean,
     currentOutput: OutputRoute = OutputRoute.NONE,
+    audioLevel: Float = 0f,
     boostGainDb: Float = 0f,
+    micInputGain: Float = 0f,
     earBalance: Float = 0f,
     noiseSuppressionLevel: Float = 0f,
     dynamicsLevel: Float = 0f,
@@ -57,7 +64,12 @@ fun HomeScreen(
     onDynamicsChange: (Float) -> Unit = {},
     onExtraLoudnessChange: (Float) -> Unit = {},
     onProximityChange: (Float) -> Unit = {},
-    onDeviceVolumeChange: (Float) -> Unit = {}
+    onDeviceVolumeChange: (Float) -> Unit = {},
+    onMicGainChange: (Float) -> Unit = {},
+    onResetControls: () -> Unit = {},
+    isRecording: Boolean = false,
+    onToggleRecording: () -> Unit = {},
+    onExportRecording: () -> Unit = {}
 ) {
     var isButtonEnabled by remember { mutableStateOf(true) }
     
@@ -203,6 +215,55 @@ fun HomeScreen(
                 }
             }
 
+            // Live waveform of the mic input — shows whether audio is flowing continuously.
+            if (isStreaming) {
+                Spacer(modifier = Modifier.height(20.dp))
+                WaveMeter(
+                    level = audioLevel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp)
+                )
+            }
+
+            // Diagnostic recording: capture raw mic + processed output to WAV, then export.
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    onClick = onToggleRecording,
+                    enabled = isStreaming,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isRecording) Color(0xFFF44336).copy(alpha = 0.9f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isStreaming) 0.7f else 0.3f)
+                ) {
+                    HarkText(
+                        text = if (isRecording) "⏹ Stop rec" else "⏺ Record",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (isRecording) Color.White else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                    )
+                }
+                Surface(
+                    onClick = onExportRecording,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
+                ) {
+                    HarkText(
+                        text = "📤 Export",
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(28.dp))
 
             // Collapsible "Audio controls" card — hidden by default, tap to expand.
@@ -239,6 +300,7 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(top = 16.dp)) {
                     BoostControls(
                         boostGainDb = boostGainDb,
+                        micInputGain = micInputGain,
                         earBalance = earBalance,
                         noiseSuppressionLevel = noiseSuppressionLevel,
                         dynamicsLevel = dynamicsLevel,
@@ -246,18 +308,51 @@ fun HomeScreen(
                         deviceVolume = deviceVolume,
                         proximityFocus = proximityFocus,
                         onBoostChange = onBoostChange,
+                        onMicGainChange = onMicGainChange,
                         onEarBalanceChange = onEarBalanceChange,
                         onNoiseSuppressionChange = onNoiseSuppressionChange,
                         onDynamicsChange = onDynamicsChange,
                         onExtraLoudnessChange = onExtraLoudnessChange,
                         onProximityChange = onProximityChange,
-                        onDeviceVolumeChange = onDeviceVolumeChange
+                        onDeviceVolumeChange = onDeviceVolumeChange,
+                        onResetControls = onResetControls
                     )
                 }
             }
 
             // Clear the floating bottom navigation bar.
             Spacer(modifier = Modifier.height(140.dp + navigationBarsPadding))
+        }
+    }
+}
+
+/**
+ * A scrolling RMS waveform/bar-meter of the mic level. Continuous bars = audio flowing;
+ * a flat line means the mic isn't being captured. Frame-paced (no recomposition storm).
+ */
+@Composable
+private fun WaveMeter(level: Float, modifier: Modifier = Modifier) {
+    val barCount = 64
+    val history = remember { FloatArray(barCount) }
+    val head = remember { intArrayOf(0) }
+    var tick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) { while (true) withFrameNanos { tick = it } }
+    val barColor = Color(0xFF4CAF50)
+    Canvas(modifier) {
+        tick // read so the draw re-runs each frame
+        // sample the current level into the ring
+        history[head[0]] = level.coerceIn(0f, 1f)
+        head[0] = (head[0] + 1) % barCount
+        val bw = size.width / barCount
+        val mid = size.height / 2f
+        for (i in 0 until barCount) {
+            val v = history[(head[0] + i) % barCount]
+            val h = (v * size.height).coerceAtLeast(2f)
+            drawRect(
+                color = barColor.copy(alpha = 0.4f + 0.6f * v),
+                topLeft = Offset(i * bw + bw * 0.15f, mid - h / 2f),
+                size = Size(bw * 0.7f, h)
+            )
         }
     }
 }
@@ -330,6 +425,7 @@ private fun OutputRouteBadge(route: OutputRoute) {
 @Composable
 private fun BoostControls(
     boostGainDb: Float,
+    micInputGain: Float,
     earBalance: Float,
     noiseSuppressionLevel: Float,
     dynamicsLevel: Float,
@@ -337,12 +433,14 @@ private fun BoostControls(
     deviceVolume: Float,
     proximityFocus: Float,
     onBoostChange: (Float) -> Unit,
+    onMicGainChange: (Float) -> Unit,
     onEarBalanceChange: (Float) -> Unit,
     onNoiseSuppressionChange: (Float) -> Unit,
     onDynamicsChange: (Float) -> Unit,
     onExtraLoudnessChange: (Float) -> Unit,
     onProximityChange: (Float) -> Unit,
-    onDeviceVolumeChange: (Float) -> Unit
+    onDeviceVolumeChange: (Float) -> Unit,
+    onResetControls: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         // Device (phone) volume — drives the system media volume. Local state keeps the
@@ -382,6 +480,35 @@ private fun BoostControls(
             ),
             onValueChange = onBoostChange,
             valueRange = Constants.Preferences.MIN_BOOST_GAIN..Constants.Preferences.MAX_BOOST_GAIN
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Microphone input sensitivity (dB).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HarkText(
+                text = "🎤 Microphone",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            )
+            HarkText(
+                text = "+${micInputGain.roundToInt()} dB",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            )
+        }
+        Slider(
+            value = micInputGain.coerceIn(0f, 30f),
+            onValueChange = onMicGainChange,
+            valueRange = 0f..30f
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -468,6 +595,27 @@ private fun BoostControls(
             onValueChange = onProximityChange,
             valueRange = 0f..1f
         )
+
+        Spacer(modifier = Modifier.height(16.dp))
+        // Reset everything back to defaults if the sliders get mixed up.
+        Surface(
+            onClick = onResetControls,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+        ) {
+            HarkText(
+                text = "↺  Reset all controls",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp)
+            )
+        }
     }
 }
 

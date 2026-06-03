@@ -31,6 +31,7 @@ class UserPreferencesRepository @Inject constructor(
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val DISABLE_HEARING_AID_PRIORITY = booleanPreferencesKey("disable_hearing_aid_priority")
         val MICROPHONE_GAIN = floatPreferencesKey("microphone_gain")
+        val MIC_INPUT_GAIN = floatPreferencesKey("mic_input_gain")
         val EAR_BALANCE = floatPreferencesKey("ear_balance")
         val NOISE_SUPPRESSION_LEVEL = floatPreferencesKey("noise_suppression_level")
         val DYNAMICS_LEVEL = floatPreferencesKey("dynamics_level")
@@ -65,6 +66,7 @@ class UserPreferencesRepository @Inject constructor(
                 keepScreenOn = preferences[PreferenceKeys.KEEP_SCREEN_ON] ?: false,
                 disableHearingAidPriority = preferences[PreferenceKeys.DISABLE_HEARING_AID_PRIORITY] ?: false,
                 microphoneGain = preferences[PreferenceKeys.MICROPHONE_GAIN] ?: Constants.Preferences.DEFAULT_GAIN,
+                micInputGain = preferences[PreferenceKeys.MIC_INPUT_GAIN] ?: 0f,
                 earBalance = preferences[PreferenceKeys.EAR_BALANCE] ?: 0f,
                 noiseSuppressionLevel = preferences[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] ?: 0f,
                 dynamicsLevel = preferences[PreferenceKeys.DYNAMICS_LEVEL] ?: 0f,
@@ -102,8 +104,23 @@ class UserPreferencesRepository @Inject constructor(
         it[PreferenceKeys.MICROPHONE_GAIN] = gain
     }
 
+    suspend fun setMicInputGain(gain: Float) = update {
+        it[PreferenceKeys.MIC_INPUT_GAIN] = gain
+    }
+
     suspend fun setEarBalance(balance: Float) = update {
         it[PreferenceKeys.EAR_BALANCE] = balance
+    }
+
+    /** Reset all the Home audio sliders to their defaults in one shot. */
+    suspend fun resetAudioControls() = update {
+        it[PreferenceKeys.MICROPHONE_GAIN] = Constants.Preferences.DEFAULT_GAIN
+        it[PreferenceKeys.MIC_INPUT_GAIN] = 0f
+        it[PreferenceKeys.EAR_BALANCE] = 0f
+        it[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] = 0f
+        it[PreferenceKeys.DYNAMICS_LEVEL] = 0f
+        it[PreferenceKeys.EXTRA_LOUDNESS] = 0f
+        it[PreferenceKeys.PROXIMITY_FOCUS] = 0.5f
     }
 
     suspend fun setNoiseSuppressionLevel(level: Float) = update {

@@ -2,21 +2,25 @@
 #define HARK_AUDIO_ENGINE_H
 
 #include <oboe/Oboe.h>
+#include <oboe/FullDuplexStream.h>
 #include <mutex>
 #include <atomic>
 #include <memory>
 #include <cstdint>
 #include <vector>
 #include "enhance/audio_enhancer.h"
+#include "wav_recorder.h"
 
 namespace oboe {
     class FifoBuffer;
 }
 
-class HarkAudioEngine : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
+class HarkDuplex; // FullDuplexStream subclass defined in the .cpp
+
+class HarkAudioEngine : public oboe::AudioStreamErrorCallback {
 public:
     HarkAudioEngine();
-    ~HarkAudioEngine() override;
+    ~HarkAudioEngine();
 
     bool start(int32_t sampleRate, int32_t framesPerBurst);
     void stop();
@@ -25,6 +29,7 @@ public:
     float getTranscriptionLevel();
 
     void setMicrophoneGain(float gain);
+    void setInputGain(float gain);   // mic input sensitivity (applied before processing)
     void setAmbientGain(float gain);
     void setNoiseSuppressionEnabled(bool enabled);
     void setDynamicsProcessingEnabled(bool enabled);
@@ -48,11 +53,16 @@ public:
     // The allocated output session id, or -1 if none / not started.
     int32_t getOutputSessionId() const;
 
-    // From oboe::AudioStreamDataCallback
-    oboe::DataCallbackResult onAudioReady(
-            oboe::AudioStream *audioStream,
-            void *audioData,
-            int32_t numFrames) override;
+    // Record raw mic input + processed output to two WAV files (for analysis).
+    bool startRecording(const char *micPath, const char *outPath, int32_t rate);
+    void stopRecording();
+    bool isRecording() const;
+
+    // Called by HarkDuplex (the FullDuplexStream) when both streams have data ready.
+    // input = mono mic (numInputFrames), output = stereo speaker (numOutputFrames).
+    oboe::DataCallbackResult processDuplex(
+            const float *input, int numInputFrames,
+            float *output, int numOutputFrames);
 
     // From oboe::AudioStreamErrorCallback
     void onErrorAfterClose(oboe::AudioStream *audioStream, oboe::Result error) override;
@@ -63,9 +73,11 @@ private:
 
     std::unique_ptr<oboe::FifoBuffer> mFifoBuffer;
     std::unique_ptr<oboe::FifoBuffer> mTranscriptionFifo;
+    std::unique_ptr<HarkDuplex> mDuplex;
 
     // Use atomic for thread-safe access from audio thread without locking
     std::atomic<float> mGain{1.0f};
+    std::atomic<float> mInputGain{1.0f};
     std::atomic<float> mAmbientGain{0.0f};
     std::atomic<bool> mIsNoiseSuppressionEnabled{false};
     std::atomic<bool> mIsDynamicsProcessingEnabled{false};
@@ -102,6 +114,8 @@ private:
     float applyWdrc(float input, float amount);  // upward compression for quiet sounds
     float applyProximity(float input);           // near/far focus (DRR-proxy)
 
+    void tapTranscription(const float* input, int32_t numFrames);
+
     // Resampling for transcription
     void pushToTranscriptionFifo(const float* data, int32_t numFrames);
     int32_t mSampleRate = 48000;
@@ -111,12 +125,19 @@ private:
     static constexpr int32_t kMaxFrames = 2048;
     float mResampleBuffer[kMaxFrames]{};
     float mGainedBuffer[kMaxFrames]{};
-    float mMonoOut[kMaxFrames]{};   // mono scratch for the (stereo) output path
+    float mMonoOut[kMaxFrames]{};      // mono scratch for the (stereo) output path
+    float mInputScratch[kMaxFrames]{}; // full-duplex: mic read inside the output callback
+    float mDryScratch[kMaxFrames]{};   // dry copy for the RNNoise dry/wet mix
+    int32_t mWarmupRemaining = 0;      // prime the input buffer before consuming (anti-glitch)
+    int32_t mPreviousXRuns = 0;        // for adaptive buffer growth
 
     // Phase 2: neural/classical noise-reduction stage on the monitor (output) path.
     // Pass-through until a library is vendored (see cpp/enhance/). Driven by the
     // existing noise-suppression toggle.
     hark::AudioEnhancer mEnhancer;
+
+    WavRecorder mInputRec;   // raw mic
+    WavRecorder mOutputRec;  // processed output (mono)
 };
 
 #endif //HARK_AUDIO_ENGINE_H

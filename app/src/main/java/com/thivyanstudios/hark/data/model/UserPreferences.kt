@@ -7,6 +7,7 @@ data class UserPreferences(
     val keepScreenOn: Boolean = false,
     val disableHearingAidPriority: Boolean = false,
     val microphoneGain: Float = Constants.Preferences.DEFAULT_GAIN,
+    val micInputGain: Float = 0f,          // mic sensitivity in dB (the "Microphone" slider)
     val earBalance: Float = 0f, // -1 = full left, 0 = centre, +1 = full right
     val noiseSuppressionEnabled: Boolean = false,
     val dynamicsProcessingEnabled: Boolean = false,

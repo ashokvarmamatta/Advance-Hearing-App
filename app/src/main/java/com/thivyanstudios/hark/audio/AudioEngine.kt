@@ -1,8 +1,12 @@
 package com.thivyanstudios.hark.audio
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
 import com.thivyanstudios.hark.audio.model.AudioEngineEvent
 import com.thivyanstudios.hark.audio.model.AudioProcessingConfig
 import com.thivyanstudios.hark.audio.processor.AudioProcessor
@@ -51,6 +55,11 @@ class AudioEngine @Inject constructor(
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var useSessionEffects = false
     private var pendingExtraLoudness = 0f   // 0..1
+
+    private val _isRecording = MutableStateFlow(false)
+    val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+    private var micWavPath: String? = null
+    private var outWavPath: String? = null
 
     init {
         loadNativeLibrary()
@@ -163,6 +172,11 @@ class AudioEngine @Inject constructor(
         currentConfig = currentConfig.copy(ambientGain = gain)
         applyToNative { nativeSetAmbientGain(it, gain) }
         streamManager.updateConfig(currentConfig)
+    }
+
+    /** Mic input sensitivity (linear), applied before processing. */
+    fun setInputGain(gain: Float) {
+        applyToNative { nativeSetInputGain(it, gain) }
     }
 
     fun setNoiseSuppressionEnabled(enabled: Boolean) {
@@ -304,6 +318,57 @@ class AudioEngine @Inject constructor(
         }
     }
 
+    // --- Diagnostic WAV recording (raw mic + processed output) ---
+
+    fun startRecording() {
+        if (_isRecording.value) return
+        val dir = File(context.filesDir, "debug").apply { mkdirs() }
+        val mic = File(dir, "mic_input.wav")
+        val out = File(dir, "processed_output.wav")
+        val rate = getOptimalSampleRate()
+        var ok = false
+        applyToNative { ok = nativeStartRecording(it, mic.absolutePath, out.absolutePath, rate) }
+        if (ok) {
+            micWavPath = mic.absolutePath
+            outWavPath = out.absolutePath
+            _isRecording.value = true
+            HarkLog.i(TAG, "Recording to ${dir.absolutePath}")
+        } else {
+            sendError("Could not start recording")
+        }
+    }
+
+    fun stopRecording() {
+        if (!_isRecording.value) return
+        applyToNative { nativeStopRecording(it) }
+        _isRecording.value = false
+    }
+
+    /** Share the recorded WAV files (mic + processed output) via a chooser. */
+    fun exportRecordings() {
+        if (_isRecording.value) stopRecording()
+        val files = listOfNotNull(micWavPath, outWavPath).map { File(it) }
+            .filter { it.exists() && it.length() > 44L }
+        if (files.isEmpty()) { sendError("No recording to export yet — record first."); return }
+        try {
+            val uris = ArrayList<Uri>(files.map {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it)
+            })
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "audio/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(intent, "Export recordings")
+                    .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            )
+        } catch (e: Exception) {
+            HarkLog.e(TAG, "Export failed", e)
+            sendError("Export failed: ${e.message}")
+        }
+    }
+
     private inline fun applyToNativeInt(action: (Long) -> Int): Int {
         if (isNativeLibraryLoaded && nativeHandle != 0L) {
             return try { action(nativeHandle) } catch (_: UnsatisfiedLinkError) { -1 }
@@ -318,6 +383,7 @@ class AudioEngine @Inject constructor(
     private external fun nativeStart(handle: Long, sampleRate: Int, framesPerBurst: Int): Boolean
     private external fun nativeStop(handle: Long)
     private external fun nativeSetMicrophoneGain(handle: Long, gain: Float)
+    private external fun nativeSetInputGain(handle: Long, gain: Float)
     private external fun nativeSetAmbientGain(handle: Long, gain: Float)
     private external fun nativeSetNoiseSuppressionEnabled(handle: Long, enabled: Boolean)
     private external fun nativeSetDynamicsProcessingEnabled(handle: Long, enabled: Boolean)
@@ -328,6 +394,8 @@ class AudioEngine @Inject constructor(
     private external fun nativeSetDynamicsLevel(handle: Long, amount: Float)
     private external fun nativeSetUseSessionEffects(handle: Long, enabled: Boolean)
     private external fun nativeGetOutputSessionId(handle: Long): Int
+    private external fun nativeStartRecording(handle: Long, micPath: String, outPath: String, rate: Int): Boolean
+    private external fun nativeStopRecording(handle: Long)
     private external fun nativeSetProximityFocus(handle: Long, focus: Float)
     private external fun nativeReadTranscriptionData(handle: Long, target: FloatArray, offset: Int, numFrames: Int): Int
     private external fun nativeGetTranscriptionLevel(handle: Long): Float
