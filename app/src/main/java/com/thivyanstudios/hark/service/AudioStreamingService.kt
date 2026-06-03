@@ -329,10 +329,14 @@ class AudioStreamingService : Service(), AudioStreamingController {
                 
                 wakeLock?.acquire()
                 withContext(ioDispatcher) {
-                    // Initialize Whisper before starting engine
-                    prepareWhisper()
                     audioEngine.start()
-                    startTranscriptionLoop()
+                    // Only run Whisper if transcription is enabled in Settings — otherwise
+                    // don't load the model or run the loop (and don't show "Whisper is running").
+                    val transcribe = userPreferencesRepository.userPreferencesFlow.first().showTranscription
+                    if (transcribe) {
+                        prepareWhisper()
+                        startTranscriptionLoop()
+                    }
                     startLevelMonitoringLoop()
                 }
             } catch (e: Exception) {

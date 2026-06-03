@@ -78,7 +78,8 @@ fun HarkAppContent(
                         isStreaming = uiState.isStreaming,
                         onStreamButtonClick = onToggleStreaming,
                         hapticFeedbackEnabled = uiState.hapticFeedbackEnabled,
-                        isModelAvailable = uiState.isModelAvailable,
+                        // "Whisper is running" chip only when transcription is actually enabled.
+                        isModelAvailable = uiState.isModelAvailable && uiState.showTranscription,
                         currentOutput = uiState.currentOutput,
                         audioLevel = uiState.audioLevel,
                         soundHue = uiState.soundHue,
