@@ -215,14 +215,37 @@ fun HomeScreen(
                 }
             }
 
-            // Live waveform of the mic input — shows whether audio is flowing continuously.
+            // Two live waveforms: raw mic IN, and what's sent to the speaker OUT
+            // (input level scaled by the current Boost + Mic + Extra-loudness gain).
             if (isStreaming) {
                 Spacer(modifier = Modifier.height(20.dp))
+                HarkText(
+                    text = "🎙 Mic input",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 WaveMeter(
                     level = audioLevel,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    barColor = Color(0xFF4CAF50)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                val gainFactor = Math.pow(
+                    10.0,
+                    ((boostGainDb + micInputGain + extraLoudness * 12f) / 20.0)
+                ).toFloat()
+                val outLevel = (audioLevel * gainFactor).coerceIn(0f, 1f)
+                HarkText(
+                    text = "🔊 To speaker",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                WaveMeter(
+                    level = outLevel,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    barColor = Color(0xFF2196F3)
                 )
             }
 
@@ -331,13 +354,12 @@ fun HomeScreen(
  * a flat line means the mic isn't being captured. Frame-paced (no recomposition storm).
  */
 @Composable
-private fun WaveMeter(level: Float, modifier: Modifier = Modifier) {
+private fun WaveMeter(level: Float, modifier: Modifier = Modifier, barColor: Color = Color(0xFF4CAF50)) {
     val barCount = 64
     val history = remember { FloatArray(barCount) }
     val head = remember { intArrayOf(0) }
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) withFrameNanos { tick = it } }
-    val barColor = Color(0xFF4CAF50)
     Canvas(modifier) {
         tick // read so the draw re-runs each frame
         // sample the current level into the ring
@@ -346,7 +368,10 @@ private fun WaveMeter(level: Float, modifier: Modifier = Modifier) {
         val bw = size.width / barCount
         val mid = size.height / 2f
         for (i in 0 until barCount) {
-            val v = history[(head[0] + i) % barCount]
+            val raw = history[(head[0] + i) % barCount]
+            // Perceptual scaling: sqrt + gain so quiet/distant sources are clearly visible
+            // (a -42 dBFS signal is tiny on a linear scale).
+            val v = kotlin.math.sqrt((raw * 6f).coerceIn(0f, 1f))
             val h = (v * size.height).coerceAtLeast(2f)
             drawRect(
                 color = barColor.copy(alpha = 0.4f + 0.6f * v),
@@ -498,7 +523,7 @@ private fun BoostControls(
                 )
             )
             HarkText(
-                text = "+${micInputGain.roundToInt()} dB",
+                text = "${if (micInputGain >= 0f) "+" else ""}${micInputGain.roundToInt()} dB",
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -506,9 +531,9 @@ private fun BoostControls(
             )
         }
         Slider(
-            value = micInputGain.coerceIn(0f, 30f),
+            value = micInputGain.coerceIn(-24f, 24f),
             onValueChange = onMicGainChange,
-            valueRange = 0f..30f
+            valueRange = -24f..24f
         )
 
         Spacer(modifier = Modifier.height(8.dp))

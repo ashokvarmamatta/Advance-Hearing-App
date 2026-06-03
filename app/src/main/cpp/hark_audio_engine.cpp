@@ -215,13 +215,14 @@ void HarkAudioEngine::tapTranscription(const float *input, int32_t numFrames) {
     float inGain = mInputGain.load(std::memory_order_acquire);
     float transcriptionGain = currentGain * inGain * 10.0f;
     int32_t n = std::min(numFrames, kMaxFrames);
-    float sumSquares = 0.0f;
+    float rawSum = 0.0f;
     for (int i = 0; i < n; ++i) {
-        float sample = input[i] * transcriptionGain;
-        mGainedBuffer[i] = sample;
-        sumSquares += sample * sample;
+        mGainedBuffer[i] = input[i] * transcriptionGain;  // amplified copy for Whisper
+        rawSum += input[i] * input[i];                    // level meter uses RAW mic
     }
-    float rms = (n > 0) ? std::sqrt(sumSquares / static_cast<float>(n)) : 0.0f;
+    // Level meter reflects the actual mic input (independent of Boost/Mic sliders), so the
+    // waveform stays responsive and never saturates when the gain is cranked.
+    float rms = (n > 0) ? std::sqrt(rawSum / static_cast<float>(n)) : 0.0f;
     float alpha = 0.1f;
     float cur = mTranscriptionLevel.load(std::memory_order_acquire);
     mTranscriptionLevel.store(cur * (1.0f - alpha) + rms * alpha, std::memory_order_release);
