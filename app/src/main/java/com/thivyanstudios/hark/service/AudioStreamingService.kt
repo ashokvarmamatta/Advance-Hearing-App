@@ -91,6 +91,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private var lastSelectedModelId: String? = null
     private var lastUseSessionEffects: Boolean? = null
     private var allowBackground = true
+    private var lastUseBuiltInMicOnly: Boolean? = null
 
     private val _hearingAidConnected = MutableStateFlow(false)
     override val hearingAidConnected = _hearingAidConnected.asStateFlow()
@@ -185,6 +186,16 @@ class AudioStreamingService : Service(), AudioStreamingController {
             .distinctUntilChanged()
             .onEach { prefs ->
                 allowBackground = prefs.allowBackground
+
+                // Mic source: phone built-in mic only, or auto (let the system use a connected
+                // headset/BT mic). Changing it needs a stream restart to re-open the input.
+                audioEngine.setInputDeviceId(if (prefs.useBuiltInMicOnly) audioEngine.builtInMicId() else -1)
+                if (lastUseBuiltInMicOnly != null && prefs.useBuiltInMicOnly != lastUseBuiltInMicOnly && _isStreaming.value) {
+                    HarkLog.i(TAG, "Mic source changed, restarting stream")
+                    stopStreaming()
+                }
+                lastUseBuiltInMicOnly = prefs.useBuiltInMicOnly
+
                 // Slider 1.0 = FAR focus, 0.5 = neutral, 0.0 = NEAR focus.
                 // Engine focus convention: +1 = emphasise NEAR, -1 = emphasise FAR.
                 audioEngine.setProximityFocus((0.5f - prefs.proximityFocus) * 2f)

@@ -179,6 +179,31 @@ class AudioEngine @Inject constructor(
         applyToNative { nativeSetInputGain(it, gain) }
     }
 
+    /** Pin the mic input device (<=0 = auto/system default). Applies on next stream start. */
+    fun setInputDeviceId(deviceId: Int) {
+        applyToNative { nativeSetInputDeviceId(it, deviceId) }
+    }
+
+    /** AudioDeviceInfo id of the phone's built-in mic, or -1. */
+    fun builtInMicId(): Int = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id ?: -1
+    } catch (e: Exception) { -1 }
+
+    /** Human-readable list of connected input (mic) devices. */
+    fun connectedInputDevices(): List<String> = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { d ->
+            val t = when (d.type) {
+                android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone mic"
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth"
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "USB"
+                else -> "Other"
+            }
+            "${d.productName} • $t"
+        }.distinct()
+    } catch (e: Exception) { emptyList() }
+
     fun setNoiseSuppressionEnabled(enabled: Boolean) {
         setNoiseSuppressionLevel(if (enabled) 1f else 0f)
     }
@@ -392,6 +417,7 @@ class AudioEngine @Inject constructor(
     private external fun nativeStop(handle: Long)
     private external fun nativeSetMicrophoneGain(handle: Long, gain: Float)
     private external fun nativeSetInputGain(handle: Long, gain: Float)
+    private external fun nativeSetInputDeviceId(handle: Long, deviceId: Int)
     private external fun nativeSetAmbientGain(handle: Long, gain: Float)
     private external fun nativeSetNoiseSuppressionEnabled(handle: Long, enabled: Boolean)
     private external fun nativeSetDynamicsProcessingEnabled(handle: Long, enabled: Boolean)

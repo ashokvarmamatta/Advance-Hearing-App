@@ -14,6 +14,8 @@ data class SettingsUiState(
     val transcriptModeEnabled: Boolean = false,
     val showTranscription: Boolean = true,
     val allowBackground: Boolean = true,
+    val useBuiltInMicOnly: Boolean = false,
+    val inputDevices: List<String> = emptyList(),
     
     // Whisper Settings
     val whisperThreads: Int = 4,

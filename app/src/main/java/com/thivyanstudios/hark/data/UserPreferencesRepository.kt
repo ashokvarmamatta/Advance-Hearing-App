@@ -38,6 +38,7 @@ class UserPreferencesRepository @Inject constructor(
         val EXTRA_LOUDNESS = floatPreferencesKey("extra_loudness")
         val SHOW_TRANSCRIPTION = booleanPreferencesKey("show_transcription")
         val ALLOW_BACKGROUND = booleanPreferencesKey("allow_background")
+        val USE_BUILTIN_MIC_ONLY = booleanPreferencesKey("use_builtin_mic_only")
         val PROXIMITY_FOCUS = floatPreferencesKey("proximity_focus")
         val NOISE_SUPPRESSION_ENABLED = booleanPreferencesKey("noise_suppression_enabled")
         val DYNAMICS_PROCESSING_ENABLED = booleanPreferencesKey("dynamics_processing_enabled")
@@ -73,6 +74,7 @@ class UserPreferencesRepository @Inject constructor(
                 extraLoudness = preferences[PreferenceKeys.EXTRA_LOUDNESS] ?: 0f,
                 showTranscription = preferences[PreferenceKeys.SHOW_TRANSCRIPTION] ?: true,
                 allowBackground = preferences[PreferenceKeys.ALLOW_BACKGROUND] ?: true,
+                useBuiltInMicOnly = preferences[PreferenceKeys.USE_BUILTIN_MIC_ONLY] ?: false,
                 proximityFocus = preferences[PreferenceKeys.PROXIMITY_FOCUS] ?: 0.5f,
                 noiseSuppressionEnabled = preferences[PreferenceKeys.NOISE_SUPPRESSION_ENABLED] ?: false,
                 dynamicsProcessingEnabled = preferences[PreferenceKeys.DYNAMICS_PROCESSING_ENABLED] ?: false,
@@ -141,6 +143,10 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setAllowBackground(allow: Boolean) = update {
         it[PreferenceKeys.ALLOW_BACKGROUND] = allow
+    }
+
+    suspend fun setUseBuiltInMicOnly(enabled: Boolean) = update {
+        it[PreferenceKeys.USE_BUILTIN_MIC_ONLY] = enabled
     }
 
     suspend fun setProximityFocus(focus: Float) = update {

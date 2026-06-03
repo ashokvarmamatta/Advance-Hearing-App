@@ -189,6 +189,41 @@ fun SettingsScreen(
                 )
             }
 
+            // Section: Microphone source
+            SettingsGroup(title = "Microphone") {
+                SettingsSwitchRow(
+                    text = "Use phone mic only",
+                    icon = Icons.Default.Mic,
+                    checked = uiState.useBuiltInMicOnly,
+                    onCheckedChange = settingsViewModel::setUseBuiltInMicOnly,
+                    hapticFeedbackEnabled = uiState.hapticFeedbackEnabled
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HarkText(
+                    text = if (uiState.useBuiltInMicOnly) "Forcing the phone's built-in mic."
+                           else "Auto: uses a connected headset / Bluetooth mic when available.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HarkText(text = "Connected mics", style = MaterialTheme.typography.titleSmall)
+                if (uiState.inputDevices.isEmpty()) {
+                    HarkText(
+                        text = "—",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    uiState.inputDevices.forEach { d ->
+                        HarkText(
+                            text = "• $d",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // Section: Whisper AI
             SettingsGroup(title = "Whisper AI Engine") {
                 SettingsSwitchRow(

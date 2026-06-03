@@ -155,6 +155,8 @@ class SettingsViewModel @Inject constructor(
             transcriptModeEnabled = prefs.transcriptModeEnabled,
             showTranscription = prefs.showTranscription,
             allowBackground = prefs.allowBackground,
+            useBuiltInMicOnly = prefs.useBuiltInMicOnly,
+            inputDevices = audioEngine.connectedInputDevices(),
             whisperThreads = prefs.whisperThreads,
             whisperLanguage = prefs.whisperLanguage,
             whisperTranslate = prefs.whisperTranslate,
@@ -232,6 +234,12 @@ class SettingsViewModel @Inject constructor(
     fun setAllowBackground(isEnabled: Boolean) {
         viewModelScope.launch(ioDispatcher) {
             userPreferencesRepository.setAllowBackground(isEnabled)
+        }
+    }
+
+    fun setUseBuiltInMicOnly(isEnabled: Boolean) {
+        viewModelScope.launch(ioDispatcher) {
+            userPreferencesRepository.setUseBuiltInMicOnly(isEnabled)
         }
     }
 

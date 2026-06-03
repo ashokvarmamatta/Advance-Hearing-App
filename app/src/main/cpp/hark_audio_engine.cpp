@@ -103,6 +103,11 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
             ->setBufferCapacityInFrames(mOutStream->getBufferCapacityInFrames() * 2)
             ->setErrorCallback(this);
 
+    // Optionally pin a specific mic (e.g. the phone's built-in mic) instead of letting the
+    // system route to a connected headset/BT mic. <=0 means auto/system default.
+    int32_t inDev = mInputDeviceId.load(std::memory_order_acquire);
+    if (inDev > 0) inBuilder.setDeviceId(inDev);
+
     result = inBuilder.openStream(mInStream);
     if (result != oboe::Result::OK) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening input stream: %s", oboe::convertToText(result));
@@ -154,6 +159,7 @@ float HarkAudioEngine::getSoundHue() {
 
 void HarkAudioEngine::setMicrophoneGain(float gain) { mGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setInputGain(float gain) { mInputGain.store(gain, std::memory_order_release); }
+void HarkAudioEngine::setInputDeviceId(int32_t deviceId) { mInputDeviceId.store(deviceId, std::memory_order_release); }
 void HarkAudioEngine::setAmbientGain(float gain) { mAmbientGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setNoiseSuppressionEnabled(bool enabled) {
     setNoiseSuppressionLevel(enabled ? 1.0f : 0.0f);
