@@ -61,6 +61,15 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetInputDeviceId(JNIEnv *en
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetOutputDeviceId(JNIEnv *env, jobject thiz, jlong handle, jint deviceId) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) {
+        engine->setOutputDeviceId(deviceId);
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetAmbientGain(JNIEnv *env, jobject thiz, jlong handle, jfloat gain) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
     if (engine) {

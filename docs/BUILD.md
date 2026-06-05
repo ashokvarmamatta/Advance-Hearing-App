@@ -1,0 +1,117 @@
+# Building Advance Hearing — exact, reproducible setup
+
+This project has a **native C++ layer** (Oboe + whisper.cpp + a vendored 75 MB RNNoise model)
+built through CMake/NDK. That native step is what makes a fresh clone slow or "stuck" if the
+toolchain isn't pinned. Follow this exactly and the first build is ~3–6 minutes, not hours.
+
+> If a clone got stuck "at NDK" for hours, it was almost always **(a)** Gradle auto‑downloading
+> the wrong/missing NDK, or **(b)** the first compile of the 75 MB `rnnoise_data.c` model. Both
+> are solved below by pre‑installing the *exact* NDK/CMake and being patient on the first native
+> build only (it's cached afterwards).
+
+---
+
+## 1. Exact versions (must match)
+
+| Tool | Version | Notes |
+|------|---------|-------|
+| JDK | **JBR 21** (Android Studio's bundled `jbr`) | Do **not** use JDK 23/24 — too new for this AGP. |
+| Android Studio | Latest stable that bundles JBR 21 | We use its `jbr` as `JAVA_HOME`. |
+| Gradle | **9.4.1** | Provided by the wrapper (`./gradlew`) — don't install separately. |
+| Android Gradle Plugin | **9.2.1** | From `gradle/libs.versions.toml`. |
+| Kotlin / KSP | **2.3.10 / 2.3.2** | |
+| Compose BOM | **2026.02.01** | |
+| Hilt | **2.59.2** | |
+| compileSdk / targetSdk | **36** | |
+| minSdk | **28** | |
+| **NDK** | **29.0.14206865** | Pinned in `app/build.gradle.kts` (`ndkVersion`). Must be installed. |
+| **CMake** | **3.22.1** | `cmake_minimum_required` in `cpp/CMakeLists.txt`. |
+| ABI | **arm64-v8a only** | No x86 — use a real arm64 phone or an arm64 emulator image. |
+
+---
+
+## 2. One‑time setup
+
+### a. Point JAVA_HOME at the Android Studio JBR (JDK 21)
+On this developer's Windows machine the JBR lives under the highest‑numbered Android Studio:
+```
+C:\Users\<you>\AppData\Local\Programs\Android Studio 4\jbr
+```
+(The number increments as new Studio versions install side‑by‑side — use the newest one that has
+`jbr\bin\java.exe`.) Set it for the shell you build in:
+```powershell
+$env:JAVA_HOME = "C:\Users\<you>\AppData\Local\Programs\Android Studio 4\jbr"
+```
+Do **not** use a system JDK 23/24 or a `.gradle/jdks` download — they cause cryptic AGP failures.
+
+### b. Install the EXACT NDK + CMake (this prevents the "stuck at NDK" hours)
+Don't let Gradle pick — install them yourself with `sdkmanager` so the versions match:
+```powershell
+# from your Android SDK's cmdline-tools\latest\bin
+.\sdkmanager "ndk;29.0.14206865" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0"
+```
+Or in Android Studio: **SDK Manager → SDK Tools → tick "Show Package Details"** and select
+**NDK 29.0.14206865** and **CMake 3.22.1**, then Apply. If a *different* NDK is already installed,
+either install this one too or change `ndkVersion` in `app/build.gradle.kts` to the one you have.
+
+### c. `local.properties` (created automatically by Android Studio, or write it)
+At the project root:
+```properties
+sdk.dir=C:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
+```
+> `local.properties` and `app/src/main/assets/adi-registration.properties` are **gitignored
+> secrets** — they are *not* in the repo. The app builds without the ADI file (debug).
+
+---
+
+## 3. Build the debug APK
+
+The path contains a space, so on Windows use **PowerShell** (not Git‑Bash) or quote everything:
+```powershell
+$env:JAVA_HOME = "C:\Users\<you>\AppData\Local\Programs\Android Studio 4\jbr"
+cd "D:\...\Advance Hearing App"
+.\gradlew assembleDebug
+```
+Output APK: `app\build\outputs\apk\debug\app-debug.apk`.
+
+- **First build is the slow one** (compiles the 75 MB RNNoise model at `-O0` + whisper.cpp).
+  Expect ~3–6 min. Let it finish — it is *not* hung. Subsequent builds are cached (~30 s–2 min).
+- Errors‑only check: `.\gradlew assembleDebug 2>&1 | Select-String "^e:|error:|CMake Error|BUILD"`.
+
+---
+
+## 4. Install + run on a device (arm64)
+
+```powershell
+adb devices                          # confirm your phone is listed
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+```
+Wireless ADB (no cable): on the phone enable **Developer options → Wireless debugging**, then
+`adb pair <ip>:<pairPort>` (enter the code), then `adb connect <ip>:<port>`.
+
+**MIUI / HyperOS (Xiaomi/Redmi/Poco):** in Developer options enable **"Install via USB"** and
+**"USB debugging (Security settings)"**, or installs fail with `INSTALL_FAILED_USER_RESTRICTED`.
+
+---
+
+## 5. Troubleshooting the usual suspects
+
+| Symptom | Cause | Fix |
+|--------|-------|-----|
+| Stuck/very long "at NDK", or `NDK not configured` | wrong/missing NDK | Install `ndk;29.0.14206865` (step 2b) or edit `ndkVersion`. |
+| `CMake '3.22.1' was not found` | CMake not installed | Install `cmake;3.22.1` (step 2b). |
+| `Unsupported class file major version` / weird AGP crash | JDK too new | Use the **JBR 21** from Android Studio (step 2a). |
+| Native libs missing at runtime / `UnsatisfiedLinkError` on emulator | x86 emulator, arm64‑only APK | Use a physical arm64 phone or an **arm64 system image**. |
+| `gradlew: command not found` in Git‑Bash with spaced path | shell/path quoting | Use PowerShell, or `"./gradlew"` with the dir quoted. |
+| First build "hangs" at `buildCMakeDebug[arm64-v8a]` | compiling the 75 MB model | Wait — one‑time, then cached. |
+| `INSTALL_FAILED_USER_RESTRICTED` | MIUI restriction | Enable "Install via USB" in Developer options. |
+
+---
+
+## 6. Why arm64‑only / the 75 MB file
+
+- `app/src/main/cpp/enhance/rnnoise/.../rnnoise_data.c` is the neural noise‑suppression model
+  (~75 MB, compiled at `-O0` so the compiler doesn't choke). It's the bulk of clone + first‑build
+  time. Building it for x86 too would double that for no benefit (target is arm64 phones), hence
+  `abiFilters = ["arm64-v8a"]`.
+- If you ever want emulator support, add `"x86_64"` to `abiFilters` and expect a much longer build.

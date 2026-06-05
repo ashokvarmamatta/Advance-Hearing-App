@@ -94,6 +94,10 @@ class MainViewModel @Inject constructor(
                         extraLoudness = prefs.extraLoudness,
                         deviceVolume = audioEngine.getDeviceVolume(),
                         proximityFocus = prefs.proximityFocus,
+                        inputDeviceOptions = audioEngine.connectedInputDeviceOptions(),
+                        outputDeviceOptions = audioEngine.connectedOutputDeviceOptions(),
+                        selectedInputDeviceId = prefs.inputDeviceId,
+                        selectedOutputDeviceId = prefs.outputDeviceId,
                         showTranscription = prefs.showTranscription,
                         hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
                         keepScreenOn = prefs.keepScreenOn,
@@ -127,6 +131,10 @@ class MainViewModel @Inject constructor(
                         extraLoudness = prefs.extraLoudness,
                         deviceVolume = audioEngine.getDeviceVolume(),
                         proximityFocus = prefs.proximityFocus,
+                        inputDeviceOptions = audioEngine.connectedInputDeviceOptions(),
+                        outputDeviceOptions = audioEngine.connectedOutputDeviceOptions(),
+                        selectedInputDeviceId = prefs.inputDeviceId,
+                        selectedOutputDeviceId = prefs.outputDeviceId,
                         showTranscription = prefs.showTranscription,
                         hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
                         keepScreenOn = prefs.keepScreenOn,
@@ -214,6 +222,16 @@ class MainViewModel @Inject constructor(
     /** Mic input sensitivity in dB (the "Microphone" slider). */
     fun setMicGain(db: Float) {
         viewModelScope.launch { userPreferencesRepository.setMicInputGain(db) }
+    }
+
+    /** Pick the mic input device (-1 = automatic). Persisted; the service re-routes on change. */
+    fun setInputDevice(id: Int) {
+        viewModelScope.launch { userPreferencesRepository.setInputDeviceId(id) }
+    }
+
+    /** Pick the sound output device (-1 = automatic). Persisted; the service re-routes on change. */
+    fun setOutputDevice(id: Int) {
+        viewModelScope.launch { userPreferencesRepository.setOutputDeviceId(id) }
     }
 
     /** Reset all Home audio sliders to their defaults. */

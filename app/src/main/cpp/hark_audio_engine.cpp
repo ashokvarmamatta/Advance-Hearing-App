@@ -77,6 +77,11 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
         outBuilder.setSessionId(oboe::SessionId::Allocate);
     }
 
+    // Optionally pin a specific OUTPUT device (e.g. force the phone speaker or a wired headset
+    // while the mic is on a Bluetooth earbud) — separating mic and speaker kills feedback howl.
+    int32_t outDev = mOutputDeviceId.load(std::memory_order_acquire);
+    if (outDev > 0) outBuilder.setDeviceId(outDev);
+
     oboe::Result result = outBuilder.openStream(mOutStream);
     if (result != oboe::Result::OK) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening output stream: %s", oboe::convertToText(result));
@@ -165,6 +170,7 @@ float HarkAudioEngine::getSoundHue() {
 void HarkAudioEngine::setMicrophoneGain(float gain) { mGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setInputGain(float gain) { mInputGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setInputDeviceId(int32_t deviceId) { mInputDeviceId.store(deviceId, std::memory_order_release); }
+void HarkAudioEngine::setOutputDeviceId(int32_t deviceId) { mOutputDeviceId.store(deviceId, std::memory_order_release); }
 void HarkAudioEngine::setAmbientGain(float gain) { mAmbientGain.store(gain, std::memory_order_release); }
 void HarkAudioEngine::setNoiseSuppressionEnabled(bool enabled) {
     setNoiseSuppressionLevel(enabled ? 1.0f : 0.0f);

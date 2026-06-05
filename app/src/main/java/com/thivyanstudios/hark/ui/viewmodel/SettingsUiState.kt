@@ -16,6 +16,10 @@ data class SettingsUiState(
     val allowBackground: Boolean = true,
     val useBuiltInMicOnly: Boolean = false,
     val inputDevices: List<String> = emptyList(),
+    val inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
+    val outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
+    val selectedInputDeviceId: Int = -1,
+    val selectedOutputDeviceId: Int = -1,
     
     // Whisper Settings
     val whisperThreads: Int = 4,

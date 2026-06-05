@@ -32,6 +32,7 @@ public:
     void setMicrophoneGain(float gain);
     void setInputGain(float gain);   // mic input sensitivity (applied before processing)
     void setInputDeviceId(int32_t deviceId); // <=0 = auto/system default; >0 = force this mic
+    void setOutputDeviceId(int32_t deviceId); // <=0 = auto/system default; >0 = force this output
     void setAmbientGain(float gain);
     void setNoiseSuppressionEnabled(bool enabled);
     void setDynamicsProcessingEnabled(bool enabled);
@@ -81,6 +82,7 @@ private:
     std::atomic<float> mGain{1.0f};
     std::atomic<float> mInputGain{1.0f};
     std::atomic<int32_t> mInputDeviceId{-1};
+    std::atomic<int32_t> mOutputDeviceId{-1};
     std::atomic<float> mAmbientGain{0.0f};
     std::atomic<bool> mIsNoiseSuppressionEnabled{false};
     std::atomic<bool> mIsDynamicsProcessingEnabled{false};

@@ -3,6 +3,7 @@ package com.thivyanstudios.hark.ui.screens
 import android.annotation.SuppressLint
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,39 +190,43 @@ fun SettingsScreen(
                 )
             }
 
-            // Section: Microphone source
-            SettingsGroup(title = "Microphone") {
-                SettingsSwitchRow(
-                    text = "Use phone mic only",
-                    icon = Icons.Default.Mic,
-                    checked = uiState.useBuiltInMicOnly,
-                    onCheckedChange = settingsViewModel::setUseBuiltInMicOnly,
-                    hapticFeedbackEnabled = uiState.hapticFeedbackEnabled
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            // Section: Audio devices (input + output routing)
+            SettingsGroup(title = "Audio devices") {
                 HarkText(
-                    text = if (uiState.useBuiltInMicOnly) "Forcing the phone's built-in mic."
-                           else "Auto: uses a connected headset / Bluetooth mic when available.",
+                    text = "🎧 Tip: to stop feedback howling, put the microphone and the sound " +
+                           "output on DIFFERENT devices — e.g. mic on a Bluetooth earbud and sound " +
+                           "to the phone speaker, or mic on the phone and sound to a wired headset.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                HarkText(text = "Connected mics", style = MaterialTheme.typography.titleSmall)
-                if (uiState.inputDevices.isEmpty()) {
-                    HarkText(
-                        text = "—",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    uiState.inputDevices.forEach { d ->
-                        HarkText(
-                            text = "• $d",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+
+                HarkText(text = "Microphone (listen with)", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                DevicePicker(
+                    options = uiState.inputDeviceOptions,
+                    selectedId = uiState.selectedInputDeviceId,
+                    haptic = uiState.hapticFeedbackEnabled,
+                    onSelect = settingsViewModel::setInputDeviceId
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                HarkText(text = "Sound output (hear from)", style = MaterialTheme.typography.titleSmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                DevicePicker(
+                    options = uiState.outputDeviceOptions,
+                    selectedId = uiState.selectedOutputDeviceId,
+                    haptic = uiState.hapticFeedbackEnabled,
+                    onSelect = settingsViewModel::setOutputDeviceId
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                HarkText(
+                    text = "“Automatic” follows the system. A picked device that later disconnects " +
+                           "falls back to Automatic — re-pick it after reconnecting.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             // Section: Whisper AI
@@ -552,4 +557,49 @@ fun SettingsGroup(
 
 private fun formatOneDecimal(value: Float): String {
     return String.format(Locale.US, "%.1f", value)
+}
+
+/**
+ * A radio-style list to pick an audio device. Always shows "Automatic" (id = AUTO) first,
+ * then each connected device. The currently-selected id is highlighted.
+ */
+@Composable
+private fun DevicePicker(
+    options: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
+    selectedId: Int,
+    haptic: Boolean,
+    onSelect: (Int) -> Unit
+) {
+    val hf = LocalHapticFeedback.current
+    val auto = com.thivyanstudios.hark.audio.AudioDeviceOption(
+        com.thivyanstudios.hark.audio.AudioDeviceOption.AUTO, "Automatic (follow system)"
+    )
+    val rows = listOf(auto) + options
+    Column(modifier = Modifier.fillMaxWidth()) {
+        rows.forEach { opt ->
+            val selected = opt.id == selectedId || (opt.id == com.thivyanstudios.hark.audio.AudioDeviceOption.AUTO && selectedId <= 0)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (haptic) hf.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onSelect(opt.id)
+                    }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = selected, onClick = {
+                    if (haptic) hf.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSelect(opt.id)
+                })
+                Spacer(modifier = Modifier.width(4.dp))
+                HarkText(
+                    text = opt.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }

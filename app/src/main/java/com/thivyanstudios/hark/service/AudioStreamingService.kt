@@ -92,6 +92,8 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private var lastUseSessionEffects: Boolean? = null
     private var allowBackground = true
     private var lastUseBuiltInMicOnly: Boolean? = null
+    private var lastResolvedInputDev: Int? = null
+    private var lastResolvedOutputDev: Int? = null
 
     private val _hearingAidConnected = MutableStateFlow(false)
     override val hearingAidConnected = _hearingAidConnected.asStateFlow()
@@ -187,13 +189,26 @@ class AudioStreamingService : Service(), AudioStreamingController {
             .onEach { prefs ->
                 allowBackground = prefs.allowBackground
 
-                // Mic source: phone built-in mic only, or auto (let the system use a connected
-                // headset/BT mic). Changing it needs a stream restart to re-open the input.
-                audioEngine.setInputDeviceId(if (prefs.useBuiltInMicOnly) audioEngine.builtInMicId() else -1)
-                if (lastUseBuiltInMicOnly != null && prefs.useBuiltInMicOnly != lastUseBuiltInMicOnly && _isStreaming.value) {
-                    HarkLog.i(TAG, "Mic source changed, restarting stream")
+                // Mic + output device routing. A specific picked device wins (if still connected);
+                // otherwise fall back to "phone mic only" (legacy toggle) or full auto. Putting the
+                // mic and the speaker on DIFFERENT devices is what prevents feedback howl.
+                val resolvedInput = when {
+                    prefs.inputDeviceId > 0 && audioEngine.isInputDeviceConnected(prefs.inputDeviceId) -> prefs.inputDeviceId
+                    prefs.useBuiltInMicOnly -> audioEngine.builtInMicId()
+                    else -> -1
+                }
+                val resolvedOutput = if (prefs.outputDeviceId > 0 &&
+                    audioEngine.isOutputDeviceConnected(prefs.outputDeviceId)) prefs.outputDeviceId else -1
+                audioEngine.setInputDeviceId(resolvedInput)
+                audioEngine.setOutputDeviceId(resolvedOutput)
+                val routingChanged = (lastResolvedInputDev != null && resolvedInput != lastResolvedInputDev) ||
+                    (lastResolvedOutputDev != null && resolvedOutput != lastResolvedOutputDev)
+                if (routingChanged && _isStreaming.value) {
+                    HarkLog.i(TAG, "Audio device routing changed (in=$resolvedInput out=$resolvedOutput), restarting stream")
                     stopStreaming()
                 }
+                lastResolvedInputDev = resolvedInput
+                lastResolvedOutputDev = resolvedOutput
                 lastUseBuiltInMicOnly = prefs.useBuiltInMicOnly
 
                 // Slider 1.0 = FAR focus, 0.5 = neutral, 0.0 = NEAR focus.

@@ -19,6 +19,8 @@ data class UserPreferences(
     val showTranscription: Boolean = true,  // show Transcribe/History tabs (if a model is downloaded)
     val allowBackground: Boolean = true,     // keep streaming when the app is closed
     val useBuiltInMicOnly: Boolean = false,  // force phone mic vs allow connected-device mic
+    val inputDeviceId: Int = -1,             // AudioDeviceInfo id for the mic; -1 = automatic
+    val outputDeviceId: Int = -1,            // AudioDeviceInfo id for output; -1 = automatic
     val proximityFocus: Float = 0.5f,        // 0 = near focus, 0.5 = neutral, 1 = far focus
     val whisperThreads: Int = 4,
     val whisperLanguage: String = "en",

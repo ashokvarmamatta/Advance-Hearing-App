@@ -11,11 +11,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -60,6 +62,12 @@ fun HomeScreen(
     extraLoudness: Float = 0f,
     deviceVolume: Float = 0f,
     proximityFocus: Float = 0.5f,
+    inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
+    outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
+    selectedInputDeviceId: Int = -1,
+    selectedOutputDeviceId: Int = -1,
+    onSelectInputDevice: (Int) -> Unit = {},
+    onSelectOutputDevice: (Int) -> Unit = {},
     onBoostChange: (Float) -> Unit = {},
     onEarBalanceChange: (Float) -> Unit = {},
     onNoiseSuppressionChange: (Float) -> Unit = {},
@@ -306,6 +314,20 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
+            // Sound routing: pick the mic (input) and the speaker (output) independently. Putting
+            // them on different devices (mic on a BT earbud, sound to the phone speaker, etc.)
+            // is what stops feedback howling.
+            DeviceRoutingCard(
+                inputDeviceOptions = inputDeviceOptions,
+                outputDeviceOptions = outputDeviceOptions,
+                selectedInputDeviceId = selectedInputDeviceId,
+                selectedOutputDeviceId = selectedOutputDeviceId,
+                onSelectInputDevice = onSelectInputDevice,
+                onSelectOutputDevice = onSelectOutputDevice
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Collapsible "Audio controls" card — hidden by default, tap to expand.
             Surface(
                 onClick = { controlsExpanded = !controlsExpanded },
@@ -363,6 +385,116 @@ fun HomeScreen(
             // Clear the floating bottom navigation bar.
             Spacer(modifier = Modifier.height(140.dp + navigationBarsPadding))
         }
+    }
+}
+
+/**
+ * Collapsible card to choose the microphone (input) and the sound output independently,
+ * each from the list of currently-connected devices. Expanded by default so it's discoverable.
+ */
+@Composable
+private fun DeviceRoutingCard(
+    inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
+    outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
+    selectedInputDeviceId: Int,
+    selectedOutputDeviceId: Int,
+    onSelectInputDevice: (Int) -> Unit,
+    onSelectOutputDevice: (Int) -> Unit
+) {
+    var expanded by remember { mutableStateOf(true) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        tonalElevation = 2.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HarkText(
+                    text = "🔀  Sound routing",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+                Text(
+                    text = if (expanded) "Hide  ▾" else "Show  ▸",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
+                    HarkText(
+                        text = "🎤 Microphone (listen with)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DeviceChips(
+                        options = inputDeviceOptions,
+                        selectedId = selectedInputDeviceId,
+                        onSelect = onSelectInputDevice
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HarkText(
+                        text = "🔊 Output (hear from)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    DeviceChips(
+                        options = outputDeviceOptions,
+                        selectedId = selectedOutputDeviceId,
+                        onSelect = onSelectOutputDevice
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HarkText(
+                        text = "Tip: keep mic and output on DIFFERENT devices to avoid howling. " +
+                               "Changing a device restarts the stream.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A horizontally-scrolling row of selectable chips: "Auto" first, then each connected device. */
+@Composable
+private fun DeviceChips(
+    options: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
+    selectedId: Int,
+    onSelect: (Int) -> Unit
+) {
+    val auto = com.thivyanstudios.hark.audio.AudioDeviceOption(
+        com.thivyanstudios.hark.audio.AudioDeviceOption.AUTO, "Auto"
+    )
+    val rows = listOf(auto) + options
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        rows.forEach { opt ->
+            val selected = opt.id == selectedId ||
+                (opt.id == com.thivyanstudios.hark.audio.AudioDeviceOption.AUTO && selectedId <= 0)
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(opt.id) },
+                label = { Text(opt.label, maxLines = 1) }
+            )
+        }
+    }
+    if (options.isEmpty()) {
+        HarkText(
+            text = "No extra devices connected — using the phone.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

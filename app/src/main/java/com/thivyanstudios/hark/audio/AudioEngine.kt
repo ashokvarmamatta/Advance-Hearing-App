@@ -25,6 +25,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** A selectable audio device. id matches AudioDeviceInfo.id; id == AUTO means system default. */
+data class AudioDeviceOption(val id: Int, val label: String) {
+    companion object { const val AUTO = -1 }
+}
+
 /**
  * Orchestrates audio processing between Native (Oboe/C++) and Java/Kotlin fallbacks.
  * Also handles Whisper AI transcription lifecycle.
@@ -183,6 +188,52 @@ class AudioEngine @Inject constructor(
     fun setInputDeviceId(deviceId: Int) {
         applyToNative { nativeSetInputDeviceId(it, deviceId) }
     }
+
+    /** Pin the output device (<=0 = auto/system default). Applies on next stream start. */
+    fun setOutputDeviceId(deviceId: Int) {
+        applyToNative { nativeSetOutputDeviceId(it, deviceId) }
+    }
+
+    private fun deviceTypeLabel(type: Int): String = when (type) {
+        android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone mic"
+        android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
+        android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+        android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth (mic/call)"
+        android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth"
+        android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
+        android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
+        android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE,
+        android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB"
+        android.media.AudioDeviceInfo.TYPE_HEARING_AID -> "Hearing aid"
+        else -> if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+             type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)) "Bluetooth LE" else "Other"
+    }
+
+    /** Selectable input (mic) devices, each with its AudioDeviceInfo id. */
+    fun connectedInputDeviceOptions(): List<AudioDeviceOption> = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}") }
+            .distinctBy { it.id }
+    } catch (e: Exception) { emptyList() }
+
+    /** Selectable output (sound) devices, each with its AudioDeviceInfo id. */
+    fun connectedOutputDeviceOptions(): List<AudioDeviceOption> = try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.type != android.media.AudioDeviceInfo.TYPE_TELEPHONY }
+            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}") }
+            .distinctBy { it.id }
+    } catch (e: Exception) { emptyList() }
+
+    /** True if the given input device id is currently connected. */
+    fun isInputDeviceConnected(id: Int): Boolean = id > 0 && try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.id == id }
+    } catch (e: Exception) { false }
+
+    /** True if the given output device id is currently connected. */
+    fun isOutputDeviceConnected(id: Int): Boolean = id > 0 && try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.id == id }
+    } catch (e: Exception) { false }
 
     /** AudioDeviceInfo id of the phone's built-in mic, or -1. */
     fun builtInMicId(): Int = try {
@@ -418,6 +469,7 @@ class AudioEngine @Inject constructor(
     private external fun nativeSetMicrophoneGain(handle: Long, gain: Float)
     private external fun nativeSetInputGain(handle: Long, gain: Float)
     private external fun nativeSetInputDeviceId(handle: Long, deviceId: Int)
+    private external fun nativeSetOutputDeviceId(handle: Long, deviceId: Int)
     private external fun nativeSetAmbientGain(handle: Long, gain: Float)
     private external fun nativeSetNoiseSuppressionEnabled(handle: Long, enabled: Boolean)
     private external fun nativeSetDynamicsProcessingEnabled(handle: Long, enabled: Boolean)

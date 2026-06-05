@@ -157,6 +157,10 @@ class SettingsViewModel @Inject constructor(
             allowBackground = prefs.allowBackground,
             useBuiltInMicOnly = prefs.useBuiltInMicOnly,
             inputDevices = audioEngine.connectedInputDevices(),
+            inputDeviceOptions = audioEngine.connectedInputDeviceOptions(),
+            outputDeviceOptions = audioEngine.connectedOutputDeviceOptions(),
+            selectedInputDeviceId = prefs.inputDeviceId,
+            selectedOutputDeviceId = prefs.outputDeviceId,
             whisperThreads = prefs.whisperThreads,
             whisperLanguage = prefs.whisperLanguage,
             whisperTranslate = prefs.whisperTranslate,
@@ -240,6 +244,18 @@ class SettingsViewModel @Inject constructor(
     fun setUseBuiltInMicOnly(isEnabled: Boolean) {
         viewModelScope.launch(ioDispatcher) {
             userPreferencesRepository.setUseBuiltInMicOnly(isEnabled)
+        }
+    }
+
+    fun setInputDeviceId(id: Int) {
+        viewModelScope.launch(ioDispatcher) {
+            userPreferencesRepository.setInputDeviceId(id)
+        }
+    }
+
+    fun setOutputDeviceId(id: Int) {
+        viewModelScope.launch(ioDispatcher) {
+            userPreferencesRepository.setOutputDeviceId(id)
         }
     }
 
