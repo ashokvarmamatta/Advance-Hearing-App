@@ -40,6 +40,7 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     mPrevOutput = 0.0f;
     mGateEnv = 0.0f;
     mGateGain = 1.0f;
+    mPresLp = 0.0f;
     mWdrcEnv = 0.0f;
     mProxFast = 0.0f;
     mProxSlow = 0.0f;
@@ -65,6 +66,10 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
             ->setFormat(oboe::AudioFormat::Float)
             ->setChannelCount(oboe::ChannelCount::Stereo) // mono mic duplicated to L/R
             ->setSampleRate(sampleRate)
+            // Route as MEDIA/MOVIE so the OS sends us to the LOUDSPEAKER (or wired/BT), never
+            // the quiet call EARPIECE or a telephony path. (No usage => some OEMs pick earpiece.)
+            ->setUsage(oboe::Usage::Media)
+            ->setContentType(oboe::ContentType::Movie)
             ->setDataCallback(mDuplex.get())
             ->setErrorCallback(this);
 
@@ -284,13 +289,14 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
     float gainL = currentGain * (balance > 0.0f ? (1.0f - balance) : 1.0f);
     float gainR = currentGain * (balance < 0.0f ? (1.0f + balance) : 1.0f);
 
-    // RNNoise: keep a dry copy, denoise into mInputScratch, then mix dry/wet so quiet
-    // speech is never fully removed (wet capped at 0.6 -> at least 40% dry).
+    // RNNoise: keep a dry copy, denoise into mInputScratch, then mix dry/wet. RNNoise is a
+    // proper speech denoiser, so we lean on it heavily (wet up to 0.9) — it suppresses the
+    // noise without removing voice. A little dry is kept so it never sounds artificial.
     float wet = 0.0f;
     if (nsEnabled) {
         for (int i = 0; i < n; ++i) mInputScratch[i] = input[i];
         mEnhancer.process(mInputScratch, n);   // mInputScratch now = wet (denoised)
-        wet = 0.6f * nsAmount;
+        wet = 0.9f * nsAmount;
     }
 
     float inGain = mInputGain.load(std::memory_order_acquire);
@@ -299,13 +305,15 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
         float wetS = mInputScratch[i] * inGain;
         float den = nsEnabled ? (dry * (1.0f - wet) + wetS * wet) : dry;
 
-        float hp = applySpeechEnhancement(den);   // gentle fixed ~110 Hz high-pass
-        float px = applyProximity(hp);             // near/far focus (neutral = passthrough)
+        float hp = applySpeechEnhancement(den);    // gentle fixed ~110 Hz high-pass
+        float gated = applyNoiseGate(hp);          // soft expander: silence the noise floor between words
+        float px = applyProximity(gated);          // near/far focus (neutral = passthrough)
         float comp = applyWdrc(px, dynAmount);      // gentle WDRC
+        float clear = applyPresence(comp);          // lift the consonant band for intelligibility
 
         float ambientSignal = dry * currentAmbientGain;
-        float mixL = comp * gainL + ambientSignal;
-        float mixR = comp * gainR + ambientSignal;
+        float mixL = clear * gainL + ambientSignal;
+        float mixR = clear * gainR + ambientSignal;
 
         float peak = std::max(std::fabs(mixL), std::fabs(mixR));
         if (peak > 1e-6f) {
@@ -397,9 +405,40 @@ float HarkAudioEngine::applySoftKneeLimiter(float input) {
     return input * (1.0f - reduction / mEnvelope);
 }
 
-// Retained for compatibility; no longer used (the hard gate muted speech).
+// Soft downward expander ("noise gate done right"). When the denoised signal sits below a
+// speech threshold it is the noise floor between words, so we attenuate it; when speech is
+// present it passes at unity. Opens fast (never clips a word onset) and closes slowly (no
+// chatter). Strength scales with the noise-suppression slider; at 0 it is fully bypassed.
+// THIS is what stops boosting from amplifying the noise floor — the old version was a no-op.
 float HarkAudioEngine::applyNoiseGate(float input) {
-    return input;
+    float amount = mNoiseSuppressionAmount.load(std::memory_order_acquire);
+    if (amount <= 0.001f) { mGateGain = 1.0f; return input; }
+
+    float a = std::fabs(input);
+    if (a > mGateEnv) mGateEnv = a * 0.40f + mGateEnv * 0.60f;     // fast attack
+    else              mGateEnv = a * 0.004f + mGateEnv * 0.996f;    // slow release
+
+    float thr = 0.004f + amount * 0.020f;            // speech / noise-floor boundary
+    float target;
+    if (mGateEnv >= thr) {
+        target = 1.0f;
+    } else {
+        float floorG = 1.0f - amount * 0.95f;        // down to ~ -26 dB under the floor
+        float r = mGateEnv / thr;                    // 0..1
+        target = floorG + (1.0f - floorG) * r * r;   // soft knee toward the floor
+    }
+    if (target > mGateGain) mGateGain += 0.30f * (target - mGateGain);   // open fast
+    else                    mGateGain += 0.015f * (target - mGateGain);  // close slow
+    return input * mGateGain;
+}
+
+// Presence / clarity: lift the consonant band (~1.4 kHz and up) a few dB. Speech
+// intelligibility lives in the consonants, so this is what makes the voice sound *clear*
+// rather than merely loud. Cheap one-pole split: out = in + k*(in - lowpass(in)).
+float HarkAudioEngine::applyPresence(float input) {
+    mPresLp += 0.18f * (input - mPresLp);   // ~1.4 kHz low-pass @ 48 kHz
+    float high = input - mPresLp;            // everything above ~1.4 kHz
+    return input + 0.6f * high;              // ~ +4 dB consonant emphasis
 }
 
 // Gentle WDRC: lift soft sounds toward a target, but only modestly (≤ ~3.5x) so it
@@ -411,13 +450,13 @@ float HarkAudioEngine::applyWdrc(float input, float amount) {
     else              mWdrcEnv = a * 0.02f + mWdrcEnv * 0.98f;       // slow release
 
     const float target = 0.15f;
-    const float floorEnv = 0.002f; // below this it's the noise floor — don't lift it
+    const float floorEnv = 0.02f; // below this it's the noise floor — don't lift it (~ -34 dBFS)
     float env = mWdrcEnv;
     if (env < floorEnv) return input;
 
     float g = target / env;
     if (g < 1.0f) g = 1.0f;
-    float maxG = 1.0f + amount * 2.5f;  // up to ~3.5x (+11 dB) — gentle, no distortion
+    float maxG = 1.0f + amount * 4.0f;  // up to ~5x (+14 dB) — lifts small/quiet voices
     if (g > maxG) g = maxG;
     g = 1.0f + amount * (g - 1.0f);
     return input * g;

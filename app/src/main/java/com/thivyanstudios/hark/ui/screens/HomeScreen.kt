@@ -250,7 +250,7 @@ fun HomeScreen(
                 // Output = mic-level (already includes mic gain) × Boost + Extra loudness.
                 val gainFactor = Math.pow(
                     10.0,
-                    ((boostGainDb + extraLoudness * 12f) / 20.0)
+                    ((boostGainDb + extraLoudness * 6f) / 20.0)
                 ).toFloat()
                 val outLevel = (audioLevel * gainFactor).coerceIn(0f, 1f)
                 HarkText(

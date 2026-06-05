@@ -106,6 +106,7 @@ private:
     float mPrevOutput = 0.0f;
     float mGateEnv = 0.0f;
     float mGateGain = 1.0f;
+    float mPresLp = 0.0f;    // presence/clarity one-pole low-pass state (audio-thread only)
     float mWdrcEnv = 0.0f;   // WDRC envelope follower (audio-thread only)
     // Proximity (near/far focus) state — DRR-proxy via fast/slow envelopes + level.
     float mProxFast = 0.0f;
@@ -120,6 +121,7 @@ private:
     float applyNoiseGate(float input);
     float applyWdrc(float input, float amount);  // upward compression for quiet sounds
     float applyProximity(float input);           // near/far focus (DRR-proxy)
+    float applyPresence(float input);            // consonant-band lift for intelligibility
 
     void tapTranscription(const float* input, int32_t numFrames);
 

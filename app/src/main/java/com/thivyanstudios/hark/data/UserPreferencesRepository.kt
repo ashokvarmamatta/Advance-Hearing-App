@@ -119,8 +119,8 @@ class UserPreferencesRepository @Inject constructor(
         it[PreferenceKeys.MICROPHONE_GAIN] = Constants.Preferences.DEFAULT_GAIN
         it[PreferenceKeys.MIC_INPUT_GAIN] = 0f
         it[PreferenceKeys.EAR_BALANCE] = 0f
-        it[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] = 0f
-        it[PreferenceKeys.DYNAMICS_LEVEL] = 0f
+        it[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] = 0.75f
+        it[PreferenceKeys.DYNAMICS_LEVEL] = 0.6f
         it[PreferenceKeys.EXTRA_LOUDNESS] = 0f
         it[PreferenceKeys.PROXIMITY_FOCUS] = 0.5f
     }

@@ -226,7 +226,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
 
                 // Boost + Extra loudness are both makeup gain in dB (LoudnessEnhancer was
                 // unreliable on the Oboe path, so loudness is done in our own DSP instead).
-                val gainDb = prefs.microphoneGain + prefs.extraLoudness * 12f
+                val gainDb = prefs.microphoneGain + prefs.extraLoudness * 6f
                 val gain = 10.0.pow(gainDb / 20.0).toFloat()
                 audioEngine.setMicrophoneGain(gain)
                 audioEngine.setInputGain(10.0.pow(prefs.micInputGain / 20.0).toFloat())
@@ -324,6 +324,13 @@ class AudioStreamingService : Service(), AudioStreamingController {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             if (am.isMicrophoneMute) am.isMicrophoneMute = false
             am.mode = AudioManager.MODE_NORMAL
+            // A hearing aid has to be audible: if the media stream is sitting near zero
+            // (we saw 1/15), lift it to ~80% so the user isn't met with silence.
+            val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val wanted = (maxV * 0.8f).toInt().coerceAtLeast(1)
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) < wanted) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, wanted, 0)
+            }
         }
 
         serviceScope.launch {

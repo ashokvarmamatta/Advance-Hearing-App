@@ -5,6 +5,24 @@ point at a symptom and jump straight to the cause/fix.
 
 ## Audio (the important ones)
 
+### 0. "Only noise, no clear voice; boosting hurts my ear" — the app was a brute amplifier (v1.2.1)
+- **Symptom:** constant loud noise even in silence; voice buried; raising Boost/Mic/Loudness was painful, never clearer. User: "original HARK at least had no noise."
+- **Cause (multiple, compounding):**
+  1. Every noise-reduction stage defaulted **OFF** (`noiseSuppressionLevel=0`, `dynamicsLevel=0`), so out of the box the chain was just high-pass → **raw makeup gain** → limiter. Pure amplification of ambient noise.
+  2. The "soft gate" (`applyNoiseGate`) from fix #3 was left a **no-op AND was never called** — nothing suppressed the noise floor between words.
+  3. WDRC's floor gate sat at 0.002 (~−54 dBFS), so when enabled it **lifted the noise floor** ~3.5×.
+  4. RNNoise dry/wet capped at 0.6 (40% dry) → weak denoise.
+  5. Boost ranged to **+45 dB (×178)**, stacking with +12 dB loudness and +50 dB mic gain. +45 dB of noise into a −1 dBFS limiter = a constant full-scale **noise wall** + painful transients.
+- **Fix (v1.2.1):**
+  - Real **soft downward expander** in `applyNoiseGate` (fast-open/slow-close, strength scales with the NS slider) — now actually **called** after denoise+HPF. Silences the between-words floor instead of amplifying it.
+  - RNNoise **wet 0.6 → 0.9** (it's a real speech denoiser; lean on it).
+  - WDRC floor **0.002 → 0.02** so it never lifts the noise floor.
+  - New **presence/clarity** stage (`applyPresence`): +~4 dB consonant-band (~1.4 kHz+) lift → voice sounds *clear*, not just loud.
+  - **Defaults ON**: `noiseSuppressionLevel=0.75`, `dynamicsLevel=0.4` (and `resetAudioControls()` writes the same, so existing installs recover with one "Reset all" tap — DataStore keeps old stored values otherwise).
+  - **Safer ceilings**: Boost max **45 → 24 dB** (still ×16/1600%, 8× a media player's 200%); extra-loudness stack **12 → 6 dB**.
+- **Files:** `cpp/hark_audio_engine.{cpp,h}` (`applyNoiseGate` rewrite, `applyPresence` new, chain order, RNNoise wet, WDRC floor), `data/model/UserPreferences.kt` + `data/UserPreferencesRepository.kt` (defaults/reset), `util/Constants.kt` (boost cap), `service/AudioStreamingService.kt` + `ui/screens/HomeScreen.kt` (loudness stack 6 dB).
+- **How to verify:** in a quiet room with streaming on you should hear near-silence (not hiss); speech comes through clear; boosting raises the *voice*, not a noise wall. Tap **Reset all audio** once after updating.
+
 ### 1. Mic delivered SILENCE (flat waveform, no sound) — the OS was muting it
 - **Symptom:** streaming on, song playing nearby, but waveform flat and nothing heard.
 - **Proof:** `adb logcat` → `AudioRecordImpl: [audioRecordData][mute] ... ch 1` (every frame muted).

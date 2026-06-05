@@ -105,7 +105,10 @@ data class OutputRoute(
             AudioDeviceInfo.TYPE_HEARING_AID -> 2
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> 4
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> 5
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> 9
+            // We force Usage::Media on the output, so playback goes to the loudspeaker, not the
+            // quiet call earpiece — prefer the speaker label; earpiece is genuine last resort.
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 8
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> 10
             else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)) 3 else 6
         }

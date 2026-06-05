@@ -11,8 +11,8 @@ data class UserPreferences(
     val earBalance: Float = 0f, // -1 = full left, 0 = centre, +1 = full right
     val noiseSuppressionEnabled: Boolean = false,
     val dynamicsProcessingEnabled: Boolean = false,
-    val noiseSuppressionLevel: Float = 0f, // 0..1 amount (Home slider)
-    val dynamicsLevel: Float = 0f,         // 0..1 WDRC depth (Home slider)
+    val noiseSuppressionLevel: Float = 0.75f, // 0..1 amount (Home slider) — ON by default for clean voice
+    val dynamicsLevel: Float = 0.6f,          // 0..1 WDRC depth (Home slider) — lifts quiet/small voices
     val extraLoudness: Float = 0f,         // 0..1 platform LoudnessEnhancer (>100% boost)
     val bypassBluetoothChecks: Boolean = false,
     val transcriptModeEnabled: Boolean = false,

@@ -17,9 +17,10 @@ object Constants {
         const val MAX_MIC_GAIN = 45f // "MAX" boost for hard-of-hearing use
         const val MIC_GAIN_STEPS = 54 // (45 - (-10)) values
 
-        // Home-screen boost slider (0 dB = no boost .. MAX)
+        // Home-screen boost slider (0 dB = no boost .. MAX). Capped at +24 dB (~1600%, far
+        // beyond a media player's 200%): higher slams the limiter into a painful noise wall.
         const val MIN_BOOST_GAIN = 0f
-        const val MAX_BOOST_GAIN = 45f
+        const val MAX_BOOST_GAIN = 24f
     }
     
     object Audio {
