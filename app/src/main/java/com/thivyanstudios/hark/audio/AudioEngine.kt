@@ -110,9 +110,12 @@ class AudioEngine @Inject constructor(
         }
 
         if (!success) {
-            HarkLog.w(TAG, "Falling back to Java/Kotlin audio engine")
-            sendError("High-Performance Engine unavailable. Using fallback.")
-            streamManager.start(currentConfig)
+            // No fallback engine: the old Kotlin one was a raw mic-to-output loop with no
+            // limiter or noise handling, and on the phone speaker it fed back at full
+            // volume. If the native engine cannot start, play nothing and say so.
+            HarkLog.e(TAG, "Native audio engine failed to start; not streaming")
+            sendError("Audio engine could not start. Nothing is being played.")
+            _isStreaming.value = false
         }
     }
 
@@ -235,6 +238,14 @@ class AudioEngine @Inject constructor(
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.id == id }
     } catch (e: Exception) { false }
 
+    /** True if the output device with this id is the phone's own speaker or earpiece. */
+    fun isBuiltInOutput(id: Int): Boolean = id > 0 && try {
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            it.id == id && (it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+                it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+        }
+    } catch (e: Exception) { false }
+
     /** AudioDeviceInfo id of the phone's built-in mic, or -1. */
     fun builtInMicId(): Int = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
@@ -296,6 +307,16 @@ class AudioEngine @Inject constructor(
     /** Mic focus: -1 = far (e.g. a TV), 0 = neutral, +1 = near (own voice). */
     fun setProximityFocus(focus: Float) {
         applyToNative { nativeSetProximityFocus(it, focus.coerceIn(-1f, 1f)) }
+    }
+
+    /** Silence the monitor output (capture, processing, meters and recording keep running). */
+    fun setOutputMuted(muted: Boolean) {
+        applyToNative { nativeSetOutputMuted(it, muted) }
+    }
+
+    /** 0..1 depth of own-voice reduction (turns down sound much louder than a talker). */
+    fun setOwnVoiceReduction(amount: Float) {
+        applyToNative { nativeSetOwnVoiceReduction(it, amount.coerceIn(0f, 1f)) }
     }
 
     /**
@@ -483,6 +504,8 @@ class AudioEngine @Inject constructor(
     private external fun nativeStartRecording(handle: Long, micPath: String, outPath: String, rate: Int): Boolean
     private external fun nativeStopRecording(handle: Long)
     private external fun nativeSetProximityFocus(handle: Long, focus: Float)
+    private external fun nativeSetOwnVoiceReduction(handle: Long, amount: Float)
+    private external fun nativeSetOutputMuted(handle: Long, muted: Boolean)
     private external fun nativeReadTranscriptionData(handle: Long, target: FloatArray, offset: Int, numFrames: Int): Int
     private external fun nativeGetTranscriptionLevel(handle: Long): Float
     private external fun nativeGetSoundHue(handle: Long): Float

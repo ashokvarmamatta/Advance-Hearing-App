@@ -19,3 +19,6 @@ local.properties
 /.idea/
 *.apk
 release/
+
+# Research concept: raw artefacts and clones stay out of the app history
+/research/data/raw/

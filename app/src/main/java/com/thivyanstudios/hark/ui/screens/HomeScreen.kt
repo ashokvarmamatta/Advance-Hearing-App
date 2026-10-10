@@ -59,6 +59,7 @@ fun HomeScreen(
     earBalance: Float = 0f,
     noiseSuppressionLevel: Float = 0f,
     dynamicsLevel: Float = 0f,
+    ownVoiceLevel: Float = 0f,
     extraLoudness: Float = 0f,
     deviceVolume: Float = 0f,
     proximityFocus: Float = 0.5f,
@@ -72,6 +73,7 @@ fun HomeScreen(
     onEarBalanceChange: (Float) -> Unit = {},
     onNoiseSuppressionChange: (Float) -> Unit = {},
     onDynamicsChange: (Float) -> Unit = {},
+    onOwnVoiceChange: (Float) -> Unit = {},
     onExtraLoudnessChange: (Float) -> Unit = {},
     onProximityChange: (Float) -> Unit = {},
     onDeviceVolumeChange: (Float) -> Unit = {},
@@ -366,6 +368,7 @@ fun HomeScreen(
                         earBalance = earBalance,
                         noiseSuppressionLevel = noiseSuppressionLevel,
                         dynamicsLevel = dynamicsLevel,
+                        ownVoiceLevel = ownVoiceLevel,
                         extraLoudness = extraLoudness,
                         deviceVolume = deviceVolume,
                         proximityFocus = proximityFocus,
@@ -374,6 +377,7 @@ fun HomeScreen(
                         onEarBalanceChange = onEarBalanceChange,
                         onNoiseSuppressionChange = onNoiseSuppressionChange,
                         onDynamicsChange = onDynamicsChange,
+                        onOwnVoiceChange = onOwnVoiceChange,
                         onExtraLoudnessChange = onExtraLoudnessChange,
                         onProximityChange = onProximityChange,
                         onDeviceVolumeChange = onDeviceVolumeChange,
@@ -603,6 +607,7 @@ private fun BoostControls(
     earBalance: Float,
     noiseSuppressionLevel: Float,
     dynamicsLevel: Float,
+    ownVoiceLevel: Float,
     extraLoudness: Float,
     deviceVolume: Float,
     proximityFocus: Float,
@@ -611,6 +616,7 @@ private fun BoostControls(
     onEarBalanceChange: (Float) -> Unit,
     onNoiseSuppressionChange: (Float) -> Unit,
     onDynamicsChange: (Float) -> Unit,
+    onOwnVoiceChange: (Float) -> Unit,
     onExtraLoudnessChange: (Float) -> Unit,
     onProximityChange: (Float) -> Unit,
     onDeviceVolumeChange: (Float) -> Unit,
@@ -728,6 +734,13 @@ private fun BoostControls(
             label = "📈 Dynamic compression",
             value = dynamicsLevel,
             onValueChange = onDynamicsChange
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+        LabeledPercentSlider(
+            label = "🗣 My own voice reduction",
+            value = ownVoiceLevel,
+            onValueChange = onOwnVoiceChange
         )
 
         Spacer(modifier = Modifier.height(8.dp))

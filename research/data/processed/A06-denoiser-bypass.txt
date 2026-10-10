@@ -1,0 +1,16 @@
+== inperf=12 bypass=0
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=6 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.04 s, callbacks=900, inFrames=166784 (23693/s), outFrames=230400 (32731/s), shortReads=261, inXRuns=0, outXRuns=254, cpu=87.4% of real time, slowest callback=23.06 ms, late callbacks=337, bypass=0
+system input xrun log lines: 651
+== inperf=12 bypass=1
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=6 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.08 s, callbacks=1249, inFrames=319360 (45127/s), outFrames=319744 (45181/s), shortReads=3, inXRuns=0, outXRuns=1, cpu=2.5% of real time, slowest callback=0.65 ms, late callbacks=0, bypass=1
+system input xrun log lines: 653
+== inperf=12 bypass=2
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=6 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.01 s, callbacks=1234, inFrames=315904 (45066/s), outFrames=315904 (45066/s), shortReads=0, inXRuns=0, outXRuns=0, cpu=0.4% of real time, slowest callback=0.44 ms, late callbacks=0, bypass=2
+system input xrun log lines: 647
+== inperf=10 bypass=2
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=960 inDevice=17 outDevice=3 inPerf=10 inPreset=6 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.03 s, callbacks=1189, inFrames=304384 (43271/s), outFrames=304384 (43271/s), shortReads=0, inXRuns=0, outXRuns=0, cpu=0.5% of real time, slowest callback=0.31 ms, late callbacks=0, bypass=2
+system input xrun log lines: 0

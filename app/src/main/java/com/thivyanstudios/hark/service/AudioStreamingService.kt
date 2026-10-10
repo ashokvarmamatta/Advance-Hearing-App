@@ -94,6 +94,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private var lastUseBuiltInMicOnly: Boolean? = null
     private var lastResolvedInputDev: Int? = null
     private var lastResolvedOutputDev: Int? = null
+    private var pinnedOutputIsBuiltIn = false
 
     private val _hearingAidConnected = MutableStateFlow(false)
     override val hearingAidConnected = _hearingAidConnected.asStateFlow()
@@ -201,6 +202,8 @@ class AudioStreamingService : Service(), AudioStreamingController {
                     audioEngine.isOutputDeviceConnected(prefs.outputDeviceId)) prefs.outputDeviceId else -1
                 audioEngine.setInputDeviceId(resolvedInput)
                 audioEngine.setOutputDeviceId(resolvedOutput)
+                pinnedOutputIsBuiltIn = audioEngine.isBuiltInOutput(resolvedOutput)
+                applyOutputSafety(_currentOutput.value)
                 val routingChanged = (lastResolvedInputDev != null && resolvedInput != lastResolvedInputDev) ||
                     (lastResolvedOutputDev != null && resolvedOutput != lastResolvedOutputDev)
                 if (routingChanged && _isStreaming.value) {
@@ -248,6 +251,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
                 audioEngine.setEarBalance(prefs.earBalance)
                 audioEngine.setNoiseSuppressionLevel(prefs.noiseSuppressionLevel)
                 audioEngine.setDynamicsLevel(prefs.dynamicsLevel)
+                audioEngine.setOwnVoiceReduction(prefs.ownVoiceLevel)
                 audioEngine.setUseSessionEffects(false)
                 audioEngine.setTranscriptModeEnabled(prefs.transcriptModeEnabled)
             }
@@ -308,7 +312,23 @@ class AudioStreamingService : Service(), AudioStreamingController {
         val route = OutputRoute.fromConnectedTypes(devices.map { it.type })
         HarkLog.i(TAG, "Active output route: ${route.label} (${route.latencyClass}, ${route.approxLatencyMs})")
         _currentOutput.value = route
+        applyOutputSafety(route)
         _hearingAidConnected.value = route.isConnected
+    }
+
+    /**
+     * The phone's own loudspeaker and earpiece sit in the same body as the microphone, so
+     * playing the amplified mic through them feeds back. On those routes the monitor is
+     * muted: capture, meters, captions and recording keep working, nothing is played.
+     */
+    private fun applyOutputSafety(route: OutputRoute) {
+        val unsafe = !route.isConnected || pinnedOutputIsBuiltIn ||
+            route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+            route.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        audioEngine.setOutputMuted(unsafe)
+        if (unsafe && _isStreaming.value) {
+            audioEngine.sendError("No earphones connected: sound output is muted to prevent feedback.")
+        }
     }
 
     @RequiresPermission(allOf = [Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT])
@@ -332,6 +352,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
         
         HarkLog.i(TAG, "Starting streaming")
         _isStreaming.value = true
+        applyOutputSafety(_currentOutput.value)
 
         // Make sure the system mic isn't muted, and stay in NORMAL mode (not a comms/call
         // mode that would gate the uplink mic).
@@ -339,13 +360,9 @@ class AudioStreamingService : Service(), AudioStreamingController {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             if (am.isMicrophoneMute) am.isMicrophoneMute = false
             am.mode = AudioManager.MODE_NORMAL
-            // A hearing aid has to be audible: if the media stream is sitting near zero
-            // (we saw 1/15), lift it to ~80% so the user isn't met with silence.
-            val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val wanted = (maxV * 0.8f).toInt().coerceAtLeast(1)
-            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) < wanted) {
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, wanted, 0)
-            }
+            // The media volume is the user's. It is never changed here: an earlier version
+            // lifted it to 80 % on start, which with the phone speaker as output produced a
+            // painful feedback burst.
         }
 
         serviceScope.launch {
@@ -363,6 +380,12 @@ class AudioStreamingService : Service(), AudioStreamingController {
                 wakeLock?.acquire()
                 withContext(ioDispatcher) {
                     audioEngine.start()
+                    if (!audioEngine.isStreaming.value) {
+                        // The native engine refused to start: stop cleanly instead of
+                        // showing a running stream that plays nothing.
+                        withContext(mainDispatcher) { stopStreaming() }
+                        return@withContext
+                    }
                     // Only run Whisper if transcription is enabled in Settings — otherwise
                     // don't load the model or run the loop (and don't show "Whisper is running").
                     val transcribe = userPreferencesRepository.userPreferencesFlow.first().showTranscription

@@ -35,6 +35,7 @@ class UserPreferencesRepository @Inject constructor(
         val EAR_BALANCE = floatPreferencesKey("ear_balance")
         val NOISE_SUPPRESSION_LEVEL = floatPreferencesKey("noise_suppression_level")
         val DYNAMICS_LEVEL = floatPreferencesKey("dynamics_level")
+        val OWN_VOICE_LEVEL = floatPreferencesKey("own_voice_level")
         val EXTRA_LOUDNESS = floatPreferencesKey("extra_loudness")
         val SHOW_TRANSCRIPTION = booleanPreferencesKey("show_transcription")
         val ALLOW_BACKGROUND = booleanPreferencesKey("allow_background")
@@ -71,12 +72,13 @@ class UserPreferencesRepository @Inject constructor(
                 microphoneGain = preferences[PreferenceKeys.MICROPHONE_GAIN] ?: Constants.Preferences.DEFAULT_GAIN,
                 micInputGain = preferences[PreferenceKeys.MIC_INPUT_GAIN] ?: 0f,
                 earBalance = preferences[PreferenceKeys.EAR_BALANCE] ?: 0f,
-                noiseSuppressionLevel = preferences[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] ?: 0f,
-                dynamicsLevel = preferences[PreferenceKeys.DYNAMICS_LEVEL] ?: 0f,
+                noiseSuppressionLevel = preferences[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] ?: 0.75f,
+                dynamicsLevel = preferences[PreferenceKeys.DYNAMICS_LEVEL] ?: 0.6f,
+                ownVoiceLevel = preferences[PreferenceKeys.OWN_VOICE_LEVEL] ?: 0.5f,
                 extraLoudness = preferences[PreferenceKeys.EXTRA_LOUDNESS] ?: 0f,
                 showTranscription = preferences[PreferenceKeys.SHOW_TRANSCRIPTION] ?: true,
                 allowBackground = preferences[PreferenceKeys.ALLOW_BACKGROUND] ?: true,
-                useBuiltInMicOnly = preferences[PreferenceKeys.USE_BUILTIN_MIC_ONLY] ?: false,
+                useBuiltInMicOnly = preferences[PreferenceKeys.USE_BUILTIN_MIC_ONLY] ?: true,
                 inputDeviceId = preferences[PreferenceKeys.INPUT_DEVICE_ID] ?: -1,
                 outputDeviceId = preferences[PreferenceKeys.OUTPUT_DEVICE_ID] ?: -1,
                 proximityFocus = preferences[PreferenceKeys.PROXIMITY_FOCUS] ?: 0.5f,
@@ -125,12 +127,17 @@ class UserPreferencesRepository @Inject constructor(
         it[PreferenceKeys.EAR_BALANCE] = 0f
         it[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] = 0.75f
         it[PreferenceKeys.DYNAMICS_LEVEL] = 0.6f
+        it[PreferenceKeys.OWN_VOICE_LEVEL] = 0.5f
         it[PreferenceKeys.EXTRA_LOUDNESS] = 0f
         it[PreferenceKeys.PROXIMITY_FOCUS] = 0.5f
     }
 
     suspend fun setNoiseSuppressionLevel(level: Float) = update {
         it[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] = level
+    }
+
+    suspend fun setOwnVoiceLevel(level: Float) = update {
+        it[PreferenceKeys.OWN_VOICE_LEVEL] = level
     }
 
     suspend fun setDynamicsLevel(level: Float) = update {

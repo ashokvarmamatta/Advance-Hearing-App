@@ -14,7 +14,7 @@ data class SettingsUiState(
     val transcriptModeEnabled: Boolean = false,
     val showTranscription: Boolean = true,
     val allowBackground: Boolean = true,
-    val useBuiltInMicOnly: Boolean = false,
+    val useBuiltInMicOnly: Boolean = true,
     val inputDevices: List<String> = emptyList(),
     val inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
     val outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),

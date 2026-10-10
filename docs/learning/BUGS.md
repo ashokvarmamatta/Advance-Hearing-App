@@ -5,6 +5,51 @@ point at a symptom and jump straight to the cause/fix.
 
 ## Audio (the important ones)
 
+### 00. "Can't hear others clearly, too much noise, my own voice combines" (v1.4.0)
+Measured with the offline harness (`app/src/main/cpp/tests/`, results and ledger in
+`research/analysis/FINDINGS-audit-v1.3.0.md`). Fixes #0 and #3 below are superseded by this.
+- **Cause 1 — comb filter.** The noise-suppression mix summed the live mic with the RNNoise
+  output, which is 1439 samples (30.0 ms) late: 2 frames inside RNNoise + 479 of framing.
+  Every voice was doubled; measured response ripple 15.3 dB.
+  **Fix:** `AudioEnhancer::process(in, dry, wet, n)` returns a dry signal delayed to match;
+  ripple 0.7 dB. **Files:** `cpp/enhance/audio_enhancer.{h,cpp}`.
+- **Cause 2 — thresholds far above real speech.** The expander (threshold 0.019) and the
+  WDRC floor (0.02) both sat near -34 dBFS, but a talker at conversational distance arrives
+  around -50 dBFS on a phone mic. Others were turned down (-11.2 dB on the test scene) while
+  the wearer's own voice passed (+3.6 dB).
+  **Fix:** gate driven by RNNoise's speech probability (previously discarded), and a
+  continuous dB-domain WDRC curve (full gain below -55 dBFS, 0 dB at -25 dBFS, loud sounds
+  turned down). Test scene: far talker +8.3 dB, own-voice-to-far gap 19.4 -> 11.6 dB.
+  **File:** `cpp/dsp/speech_chain.h` (new; all per-sample DSP now lives here).
+- **Also fixed:** limiter now instant-attack (no hard clipping; peak -1.01 dBFS at +24 dB
+  boost); 150 Hz 2nd-order high-pass; engine forced to 48 kHz; Whisper feed no longer scaled
+  by Boost and low-passed before decimation; fresh-install defaults for noise suppression /
+  dynamics were 0 in `UserPreferencesRepository.kt` (now 0.75 / 0.6); phone mic is the
+  default input; default Boost +12 dB.
+- **Not fixed:** noise suppression adds 30 ms to the wearer's own voice (inherent in this
+  RNNoise build; slider at 0 removes it); Bluetooth delay; no echo/feedback cancellation.
+- **How to verify:** `tests/README.md`. After updating, tap **Reset all controls** once.
+
+### 000. Live test on the phone: half the audio lost with noise suppression on (v1.4.0, 2026-10-10)
+Details and evidence: `research/analysis/FINDINGS-live-test-2026-10-10.md`.
+- **Symptom (measured, output muted):** with noise suppression on, the engine received
+  23,693 input frames/s instead of 48,000; the audio callback used 87.4 % of real time,
+  slowest call 23.06 ms; a 31 s recording held 15.73 s of audio. With the denoiser skipped:
+  2.5 %, 45,127 frames/s.
+- **Cause:** RNNoise ran inside the Oboe callback. It is too slow for that thread.
+- **Change:** RNNoise runs on a worker thread pinned to the fastest cores
+  (`cpp/enhance/audio_enhancer.cpp`, `configure(rate, ch, async=true)`); a late frame is
+  played un-denoised, never dropped. Path length 1920 samples (40 ms).
+  **NOT yet run on a phone.** Check the `Stream stats` log line after a stream.
+- **Also found:** the input stream fails with `ErrorInternal` when pinned to device id 23
+  and opens unpinned (device 17). The open now retries with safer settings. Where 23 comes
+  from is not found yet.
+- **Safety (after a painful feedback burst during this test):** the app never changes the
+  media volume; the Kotlin fallback engine is never started; output is muted on the phone
+  speaker and earpiece.
+- **Bench switches:** `adb shell setprop debug.hark.bypass 1|2`, `debug.hark.inperf`,
+  `debug.hark.inpreset`. Remove before a release.
+
 ### 0. "Only noise, no clear voice; boosting hurts my ear" — the app was a brute amplifier (v1.2.1)
 - **Symptom:** constant loud noise even in silence; voice buried; raising Boost/Mic/Loudness was painful, never clearer. User: "original HARK at least had no noise."
 - **Cause (multiple, compounding):**

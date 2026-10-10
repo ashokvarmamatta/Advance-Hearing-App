@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 #include "enhance/audio_enhancer.h"
+#include "dsp/speech_chain.h"
 #include "wav_recorder.h"
 
 namespace oboe {
@@ -39,15 +40,22 @@ public:
     void setTranscriptModeEnabled(bool enabled);
     // -1.0 = full LEFT ear, 0 = centred, +1.0 = full RIGHT ear.
     void setEarBalance(float balance);
-    // Linear amplitude gate threshold (0 disables). Below it, output is attenuated so
-    // boosting the gain does not amplify the noise floor between words.
+    // Unused: the gate is now driven by the denoiser speech detector, not a level
+    // threshold. Kept so the JNI surface stays stable.
     void setNoiseGateThreshold(float threshold);
-    // 0..1 amount controls: noise suppression (HPF blend + gate strength + denoiser)
-    // and dynamics (WDRC upward compression — lifts quiet speech, caps loud sounds).
+    // 0..1 amount controls: noise suppression (denoiser depth + speech-gate depth)
+    // and dynamics (WDRC: lifts quiet speech, turns loud sounds down).
     void setNoiseSuppressionLevel(float amount);
     void setDynamicsLevel(float amount);
     // -1 = emphasise FAR sounds (e.g. a TV), 0 = neutral, +1 = emphasise NEAR (own voice).
     void setProximityFocus(float focus);
+    // 0..1 depth of the own-voice ducker: sound much louder than a normal-distance talker
+    // (the wearer's own voice at the phone) is turned down. 0 = off.
+    void setOwnVoiceReduction(float amount);
+    // Silence the monitor output while still capturing, processing, metering and
+    // recording. Used whenever the output is the phone's own loudspeaker (mic + speaker
+    // in one body = feedback howl), and for measurement runs.
+    void setOutputMuted(bool muted);
 
     // When enabled (BEFORE start), the output stream allocates an audio session id so
     // Java audio effects (LoudnessEnhancer, DynamicsProcessing) can attach. This may
@@ -94,6 +102,8 @@ private:
     std::atomic<bool> mUseSessionEffects{false};
     int32_t mOutputSessionId = -1;
     std::atomic<float> mProximityFocus{0.0f}; // -1 far .. +1 near
+    std::atomic<float> mOwnVoiceAmount{0.0f}; // 0..1
+    std::atomic<bool> mOutputMuted{true};      // muted until the service says the route is safe
 
     // Live audio level for transcription gating/visuals
     std::atomic<float> mTranscriptionLevel{0.0f};
@@ -102,49 +112,50 @@ private:
     std::atomic<float> mSoundHue{0.0f};
     int mPrevSign = 0; // audio-thread only, for ZCR
 
-    // Processing state (only accessed on audio thread)
-    float mEnvelope = 0.0f;
-    float mPrevInput = 0.0f;
-    float mPrevOutput = 0.0f;
-    float mGateEnv = 0.0f;
-    float mGateGain = 1.0f;
-    float mPresLp = 0.0f;    // presence/clarity one-pole low-pass state (audio-thread only)
-    float mWdrcEnv = 0.0f;   // WDRC envelope follower (audio-thread only)
-    // Proximity (near/far focus) state — DRR-proxy via fast/slow envelopes + level.
-    float mProxFast = 0.0f;
-    float mProxSlow = 0.0f;
-    float mProxNear = 0.5f;
+    // The hearing DSP itself (high-pass, speech gate, WDRC, presence, limiter). Lives in
+    // dsp/speech_chain.h so it can also be run offline on WAV files. Audio thread only.
+    hark::SpeechChain mChain;
+    // 4th-order low-pass ahead of the 16 kHz transcription decimator (anti-aliasing).
+    hark::Biquad mTapLp1, mTapLp2;
+
+    // Stream health counters (written on the audio thread, read at stop). They exist
+    // because a capture path that silently delivers half the frames looks fine in the UI.
+    std::atomic<int64_t> mStatCallbacks{0};
+    std::atomic<int64_t> mStatInFrames{0};
+    std::atomic<int64_t> mStatOutFrames{0};
+    std::atomic<int64_t> mStatShortReads{0};
+    std::atomic<int64_t> mStatBusyNanos{0};   // time spent inside the callback
+    std::atomic<int64_t> mStatMaxNanos{0};    // slowest single callback
+    std::atomic<int64_t> mStatLate{0};        // callbacks slower than their own audio
+    int32_t mDebugBypass = 0;                 // bench: 1 = skip denoiser, 2 = skip all DSP
+    int64_t mStartNanos = 0;
+    void logStreamStats();
 
     std::mutex mStreamLock;
 
     void closeStreams();
-    float applySpeechEnhancement(float input);
-    float applySoftKneeLimiter(float input);
-    float applyNoiseGate(float input);
-    float applyWdrc(float input, float amount);  // upward compression for quiet sounds
-    float applyProximity(float input);           // near/far focus (DRR-proxy)
-    float applyPresence(float input);            // consonant-band lift for intelligibility
 
     void tapTranscription(const float* input, int32_t numFrames);
 
     // Resampling for transcription
     void pushToTranscriptionFifo(const float* data, int32_t numFrames);
-    int32_t mSampleRate = 48000;
+    static constexpr int32_t kEngineSampleRate = 48000; // RNNoise is a 48 kHz model
+    int32_t mSampleRate = kEngineSampleRate;
     double mResampleAccumulator = 0;
 
     // Pre-allocated buffers for audio processing to avoid heap allocation in callback
     static constexpr int32_t kMaxFrames = 2048;
     float mResampleBuffer[kMaxFrames]{};
     float mGainedBuffer[kMaxFrames]{};
-    float mMonoOut[kMaxFrames]{};      // mono scratch for the (stereo) output path
-    float mInputScratch[kMaxFrames]{}; // full-duplex: mic read inside the output callback
-    float mDryScratch[kMaxFrames]{};   // dry copy for the RNNoise dry/wet mix
-    int32_t mWarmupRemaining = 0;      // prime the input buffer before consuming (anti-glitch)
+    float mMonoOut[kMaxFrames]{};      // mono copy of the output for the recorder
+    float mInBuf[kMaxFrames]{};        // mic after the input-gain slider
+    float mDryBuf[kMaxFrames]{};       // mic delayed to line up with the denoiser output
+    float mWetBuf[kMaxFrames]{};       // denoiser output
+    float mOutL[kMaxFrames]{};
+    float mOutR[kMaxFrames]{};
     int32_t mPreviousXRuns = 0;        // for adaptive buffer growth
 
-    // Phase 2: neural/classical noise-reduction stage on the monitor (output) path.
-    // Pass-through until a library is vendored (see cpp/enhance/). Driven by the
-    // existing noise-suppression toggle.
+    // Neural noise reduction (RNNoise). Driven by the noise-suppression slider.
     hark::AudioEnhancer mEnhancer;
 
     WavRecorder mInputRec;   // raw mic

@@ -151,6 +151,24 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetProximityFocus(JNIEnv *e
 
 extern "C"
 JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetOutputMuted(JNIEnv *env, jobject thiz, jlong handle, jboolean muted) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) {
+        engine->setOutputMuted(muted);
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetOwnVoiceReduction(JNIEnv *env, jobject thiz, jlong handle, jfloat amount) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) {
+        engine->setOwnVoiceReduction(amount);
+    }
+}
+
+extern "C"
+JNIEXPORT void JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetUseSessionEffects(JNIEnv *env, jobject thiz, jlong handle, jboolean enabled) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
     if (engine) {

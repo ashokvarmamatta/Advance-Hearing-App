@@ -37,6 +37,7 @@ class SettingsViewModelTest {
 
     private lateinit var userPreferencesRepository: UserPreferencesRepository
     private lateinit var audioEngine: AudioEngine
+    private lateinit var whisperModelManager: com.thivyanstudios.hark.data.WhisperModelManager
     private lateinit var application: Application
     private lateinit var systemSettingsProvider: SystemSettingsProvider
     private lateinit var contentResolver: ContentResolver
@@ -54,6 +55,11 @@ class SettingsViewModelTest {
         }
         audioEngine = mock {
             on { events } doReturn audioEngineEvents
+        }
+        whisperModelManager = mock {
+            on { downloadProgress } doReturn MutableStateFlow<Map<String, Float>>(emptyMap())
+            on { modelStoreUpdateTrigger } doReturn MutableStateFlow(0L)
+            on { availableModels } doReturn emptyList()
         }
         
         systemSettingsProvider = mock {
@@ -76,6 +82,7 @@ class SettingsViewModelTest {
         // Inject the testDispatcher as the ioDispatcher
         viewModel = SettingsViewModel(
             userPreferencesRepository, 
+            whisperModelManager,
             audioEngine, 
             application, 
             systemSettingsProvider,
@@ -113,6 +120,7 @@ class SettingsViewModelTest {
         // Re-init with the testDispatcher to trigger the check on startup synchronously
         SettingsViewModel(
             userPreferencesRepository, 
+            whisperModelManager,
             audioEngine, 
             application, 
             systemSettingsProvider,

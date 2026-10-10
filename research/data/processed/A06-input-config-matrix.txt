@@ -1,0 +1,64 @@
+== inperf=12 inpreset=6
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=6 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.02 s, callbacks=909, inFrames=167552 (23857/s), outFrames=232704 (33133/s), shortReads=265, inXRuns=0, outXRuns=230
+system input xrun log lines: 646
+== inperf=10 inpreset=6
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=960 inDevice=17 outDevice=3 inPerf=10 inPreset=6 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.02 s, callbacks=639, inFrames=163328 (23263/s), outFrames=163584 (23300/s), shortReads=2, inXRuns=0, outXRuns=375
+system input xrun log lines: 0
+== inperf=12 inpreset=9
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=9 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 6.99 s, callbacks=894, inFrames=168064 (24052/s), outFrames=228864 (32753/s), shortReads=249, inXRuns=0, outXRuns=241
+system input xrun log lines: 646
+== inperf=12 inpreset=1
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=1 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.06 s, callbacks=903, inFrames=166144 (23539/s), outFrames=231168 (32751/s), shortReads=266, inXRuns=0, outXRuns=245
+system input xrun log lines: 651
+== inperf=12 inpreset=10
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=17 outDevice=3 inPerf=12 inPreset=10 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.05 s, callbacks=912, inFrames=169984 (24113/s), outFrames=233472 (33119/s), shortReads=263, inXRuns=0, outXRuns=237
+system input xrun log lines: 652
+== inperf=12 inpreset=5
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=128 inDevice=18 outDevice=3 inPerf=12 inPreset=5 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.03 s, callbacks=893, inFrames=165120 (23475/s), outFrames=228608 (32501/s), shortReads=259, inXRuns=0, outXRuns=246
+system input xrun log lines: 651
+== inperf=10 inpreset=9
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=960 inDevice=17 outDevice=3 inPerf=10 inPreset=9 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.06 s, callbacks=627, inFrames=160512 (22734/s), outFrames=160512 (22734/s), shortReads=0, inXRuns=0, outXRuns=374
+system input xrun log lines: 0
+== inperf=10 inpreset=1
+E MainViewModel: AudioEngine error: No earphones connected: sound output is muted to prevent feedback.
+W HarkAudioEngine: Input open (device=23 exclusive=1 capacity=4096): ErrorInternal
+W HarkAudioEngine: Input open (device=23 exclusive=0 capacity=4096): ErrorInternal
+I HarkAudioEngine: Input open (device=-1 exclusive=1 capacity=4096): OK
+I HarkAudioEngine: Streams open: rate=48000 outBurst=256 inBurst=960 inDevice=17 outDevice=3 inPerf=10 inPreset=1 inRate=48000 inAAudio=1 outAAudio=1
+I HarkAudioEngine: Stream stats: 7.03 s, callbacks=627, inFrames=160512 (22837/s), outFrames=160512 (22837/s), shortReads=0, inXRuns=0, outXRuns=378
+system input xrun log lines: 0

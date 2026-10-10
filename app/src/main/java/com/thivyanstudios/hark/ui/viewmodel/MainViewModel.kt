@@ -91,6 +91,7 @@ class MainViewModel @Inject constructor(
                         earBalance = prefs.earBalance,
                         noiseSuppressionLevel = prefs.noiseSuppressionLevel,
                         dynamicsLevel = prefs.dynamicsLevel,
+                        ownVoiceLevel = prefs.ownVoiceLevel,
                         extraLoudness = prefs.extraLoudness,
                         deviceVolume = audioEngine.getDeviceVolume(),
                         proximityFocus = prefs.proximityFocus,
@@ -128,6 +129,7 @@ class MainViewModel @Inject constructor(
                         earBalance = prefs.earBalance,
                         noiseSuppressionLevel = prefs.noiseSuppressionLevel,
                         dynamicsLevel = prefs.dynamicsLevel,
+                        ownVoiceLevel = prefs.ownVoiceLevel,
                         extraLoudness = prefs.extraLoudness,
                         deviceVolume = audioEngine.getDeviceVolume(),
                         proximityFocus = prefs.proximityFocus,
@@ -202,6 +204,11 @@ class MainViewModel @Inject constructor(
     /** Live dynamic-compression depth (0..1). */
     fun setDynamics(level: Float) {
         viewModelScope.launch { userPreferencesRepository.setDynamicsLevel(level) }
+    }
+
+    /** Live own-voice reduction depth (0..1). */
+    fun setOwnVoice(level: Float) {
+        viewModelScope.launch { userPreferencesRepository.setOwnVoiceLevel(level) }
     }
 
     /** Live extra loudness (0..1) via the platform LoudnessEnhancer (boost beyond 100%). */

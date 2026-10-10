@@ -10,7 +10,9 @@ object Constants {
 
     object Preferences {
         const val TIMEOUT_MILLIS = 5_000L
-        const val DEFAULT_GAIN = 0.0f
+        // +12 dB: a phone mic captures conversational speech near -50 dBFS, so 0 dB plays
+        // it back quieter than it is in the room.
+        const val DEFAULT_GAIN = 12.0f
         
         // Gain and EQ ranges
         const val MIN_MIC_GAIN = -10f
