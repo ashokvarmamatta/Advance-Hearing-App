@@ -25,12 +25,31 @@ People who find speech hard to follow — a conversation across a table, the TV,
 have a phone and earphones but no hearing aid. Nothing leaves the phone except a one-time download of a caption
 model, if you turn captions on.
 
+## Where it comes from
+
+Advance Hearing is built on **HARK** by Thivyan Studios —
+[github.com/thivyan-studios/hark-app](https://github.com/thivyan-studios/hark-app), BSD 3-Clause. We took that
+app and reworked it. HARK's Kotlin package, `com.thivyanstudios.hark`, is kept as it is (the C++ function names
+depend on it); the app installs as `com.thivyanstudios.advancehearing`, so the two can sit side by side on one
+phone.
+
+Kept from HARK, per [`docs/ROADMAP.md`](docs/ROADMAP.md): the Oboe audio engine, Compose UI, Hilt, Room,
+DataStore and whisper.cpp captions. Changed or added here:
+
+| Version | Change (from the commit history) |
+|---|---|
+| 1.0.0 | HARK rebranded as Advance Hearing |
+| 1.1.0 | RNNoise noise removal, mic focus, device volume, UI overhaul |
+| 1.2.0 – 1.2.2 | phone-mic-only option and connected-device list; hearing-aid style processing chain |
+| 1.3.0 | separate microphone and output device routing, to stop howling |
+| 1.4.0 | audit fixes measured on a phone: delay-matched noise removal on its own thread, new compression, own-voice reduction, output safety, offline test harness |
+
 ## Get it
 
 | Version | Where | What it contains |
 |---|---|---|
-| **v1.4.0** | branch `fix/audio-audit-v1.4.0` — build from source (below) | everything this README describes |
-| v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
+| **v1.4.0** | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.4.0) — `AdvanceHearing-v1.4.0-debug.apk` | everything this README describes (a debug-signed build) |
+| v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.3.0) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
 
 To install an APK: copy it to the phone, open it, and allow "install unknown apps" for the app you opened it
 with. Requirements: Android 9 or newer, a 64-bit ARM phone (`arm64-v8a`; the APK has no other ABI). No account.
@@ -380,6 +399,6 @@ settings.
 
 ## Credits and licence
 
-Started from HARK by Thivyan Pillay. BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
+Based on [HARK](https://github.com/thivyan-studios/hark-app) by Thivyan Pillay (Thivyan Studios). BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
 [`app/src/main/cpp/enhance/rnnoise/COPYING`](app/src/main/cpp/enhance/rnnoise/COPYING) — and
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) / ggml, whose licence file is not yet vendored in this repo.
