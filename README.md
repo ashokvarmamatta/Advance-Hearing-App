@@ -1,184 +1,385 @@
-<div align="center">
-
-# 🦻 Advance Hearing
-
-### Turn any Android phone into a real-time hearing assistant — clearer, louder, cleaner speech to *any* earphones.
-
-<img src="https://readme-typing-svg.herokuapp.com?font=Fira+Code&weight=500&size=18&pause=1000&color=00D4AA&center=true&vCenter=true&width=560&lines=Real-time+noise+removal+(RNNoise);Boost+beyond+100%25+loudness;Any+output+-+no+Bluetooth+needed;Live+on-device+captions+(Whisper);Per-ear+balance+%2B+WDRC" />
-
-<br/>
-
-![Platform](https://img.shields.io/badge/Platform-Android_9%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Language](https://img.shields.io/badge/Kotlin_+_C++-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
-![UI](https://img.shields.io/badge/Jetpack_Compose-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-4CAF50?style=for-the-badge)
-
-</div>
-
----
-
-## 🤔 Why This Project Exists
-
-I built **Advance Hearing** because the people I made it for don't have a fancy hearing aid — they have a phone and a pair of earphones. Most "phone-as-hearing-aid" apps either lock you into specific Bluetooth hearing aids, or they just crank the volume (which makes the *noise* louder too). I wanted something that actually cleans up speech and works with whatever you already own.
-
-> 🤔 **Do I need special hearing-aid hardware?** → No. It plays to your phone speaker, wired earphones, USB-C audio, or Bluetooth — whatever's connected.
->
-> 🤔 **If I turn the boost up, does the background noise get louder too?** → No. A neural denoiser and a noise gate hold the hiss down while a compressor lifts the *quiet speech*.
->
-> 🤔 **Can I watch TV with it without the sound lagging behind the picture?** → On wired/USB/speaker, yes — it runs on a low-latency audio path. Over Bluetooth there's an unavoidable delay (that's physics, not the app), and the app warns you when that happens.
-
-This is **actively being worked on** and has real limitations: the bundled APK is a debug build, the neural denoiser adds ~10 ms of latency, and Bluetooth audio will always lag for live use. AI tools (Claude) were used as an *engineering assistant* — to research the audio DSP literature, scaffold the native engine, and speed up the boilerplate — not as a replacement for the design decisions.
-
----
-
-## 📖 What is Advance Hearing?
-
-It listens through your phone's microphone, cleans and amplifies the speech in real time, and plays it straight into your ears — with optional live captions of what's being said. Think of it as a smart, software-only hearing booster that fits in your pocket.
-
-```
-🎙️ Phone mic → 🧹 Noise removal → 📢 Boost + clarity (WDRC) → 🛡️ Safety limiter → 👂 Your earphones
-                      └────────────→ 📝 Whisper → 💬 Live captions
-```
-
----
-
-## ✨ Features
-
-### 👂 Hearing & Boost &nbsp; ![](https://img.shields.io/badge/✅_Stable-4CAF50?style=flat-square) ![](https://img.shields.io/badge/Real--time-00D4AA?style=flat-square)
-
-| Feature | What it does |
-|---|---|
-| 🔊 **Boost (MAX)** | Amplifies quiet voices up to +45 dB. |
-| 🧠 **WDRC compression** | Lifts soft speech a lot, loud sounds little — so quiet voices become clear without anything getting painful. |
-| 🔥 **Extra loudness** | Pushes volume *beyond* the system maximum using Android's LoudnessEnhancer. |
-| 🎚️ **Per-ear balance** | Send more sound to your weaker ear with a single slider. |
-| 🛡️ **Safety limiter** | Always-on soft-knee limiter stops clipping and protects your hearing. |
-
-### 🧹 Noise Reduction &nbsp; ![](https://img.shields.io/badge/✅_Stable-4CAF50?style=flat-square) ![](https://img.shields.io/badge/RNNoise-7F52FF?style=flat-square)
-
-| Feature | What it does |
-|---|---|
-| 🤖 **Neural denoise** | RNNoise removes background noise from speech in real time, on-device. |
-| 🚪 **Noise gate** | Silences the noise floor between words so boosting never raises the hiss. |
-| 〰️ **Speech enhancement** | High-pass filtering cuts rumble, wind and handling noise. |
-
-### 🔌 Output & Latency &nbsp; ![](https://img.shields.io/badge/Any_Output-2196F3?style=flat-square) ![](https://img.shields.io/badge/Latency--aware-00D4AA?style=flat-square)
-
-| Feature | What it does |
-|---|---|
-| 🔈 **Works with anything** | Speaker, wired headset, USB-C DAC, or Bluetooth — no special hardware. |
-| 🟢 **Live / lag indicator** | Shows the active output and its real latency (green = live, red = laggy). |
-| ⚠️ **Bluetooth honesty** | Warns when classic Bluetooth (A2DP) adds 150–300 ms, so you know to go wired for TV. |
-
-### 📝 Live Transcription &nbsp; ![](https://img.shields.io/badge/✅_Stable-4CAF50?style=flat-square) ![](https://img.shields.io/badge/On--device-4CAF50?style=flat-square) ![](https://img.shields.io/badge/Free-4CAF50?style=flat-square)
-
-| Feature | What it does |
-|---|---|
-| 💬 **Live captions** | On-device OpenAI Whisper turns speech into text — no internet, nothing leaves your phone. |
-| 🔔 **Sound events** | Flags non-speech sounds like music, laughter, applause, doorbell, siren. |
-| 🗂️ **History** | Saves past transcriptions you can revisit and share. |
-| 🎛️ **Model picker** | Choose Tiny / Base / Turbo Whisper models to trade speed for accuracy. |
-
----
-
-## 🚧 Work in Progress
-
-| Area | Status |
-|---|---|
-| Core hearing engine, RNNoise, WDRC, captions | ![](https://img.shields.io/badge/✅_Stable-4CAF50?style=flat-square) |
-| Extra-loudness session effect | ![](https://img.shields.io/badge/Opt--In-blue?style=flat-square) (allocates a session, slightly higher latency) |
-| WebRTC AEC/AGC denoise front-end | ![](https://img.shields.io/badge/🔧_Planned-FF9800?style=flat-square) |
-| Signed Play-Store release | ![](https://img.shields.io/badge/🔧_Planned-FF9800?style=flat-square) (current APK is a debug build) |
-| Bluetooth A2DP live monitoring | ![](https://img.shields.io/badge/🐛_Physics_Limit-F44336?style=flat-square) (use wired/USB for zero-lag) |
-
-🐞 Found something broken? Open an issue → [github.com/ashokvarmamatta/Advance-Hearing-App/issues](https://github.com/ashokvarmamatta/Advance-Hearing-App/issues) · deep design notes live under [`docs/`](docs/).
-
----
-
-## 🛠️ Tech Stack
-
-![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
-![C++](https://img.shields.io/badge/C++-00599C?style=flat-square&logo=cplusplus&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
-![Oboe](https://img.shields.io/badge/Oboe-Audio-FF6F00?style=flat-square)
-![Hilt](https://img.shields.io/badge/Hilt-DI-2196F3?style=flat-square)
-![Room](https://img.shields.io/badge/Room-DB-4CAF50?style=flat-square)
-![Whisper](https://img.shields.io/badge/whisper.cpp-000000?style=flat-square&logo=openai&logoColor=white)
-![RNNoise](https://img.shields.io/badge/RNNoise-7F52FF?style=flat-square)
-
-| | Layer | Technology |
-|---|---|---|
-| 🎨 | UI | Jetpack Compose + Material 3 |
-| 🧩 | Architecture | MVVM, Hilt DI, Kotlin coroutines / StateFlow |
-| 🔊 | Audio engine | Google **Oboe** (AAudio) low-latency C++ |
-| 🧹 | Noise removal | **RNNoise** (neural) + noise gate + high-pass |
-| 📢 | Amplification | WDRC compression, per-ear gain, soft-knee limiter, Android LoudnessEnhancer |
-| 📝 | Transcription | **whisper.cpp** (ggml, on-device) |
-| 💾 | Storage | Room (history) + DataStore (settings) |
-
----
-
-## 🏗️ Architecture
-
-<details>
-<summary>📂 Project structure</summary>
-
-```
-Advance Hearing App/
-├── 📁 app/src/main/
-│   ├── 📁 java/com/thivyanstudios/hark/
-│   │   ├── 🎵 audio/         # AudioEngine, OutputRoute, processors
-│   │   ├── 💾 data/          # Room, DataStore, Whisper model manager
-│   │   ├── 🔌 di/            # Hilt modules
-│   │   ├── 🛎️ service/        # Foreground streaming service
-│   │   ├── 🖼️ ui/            # Compose screens (Home/Transcribe/History/Settings)
-│   │   └── 🧰 util/          # Logging, permissions, constants
-│   └── 📁 cpp/
-│       ├── ⚙️ hark_audio_engine.cpp   # Oboe full-duplex + DSP (WDRC, gate, limiter)
-│       ├── 🌉 jni_bridge.cpp          # Kotlin ↔ native
-│       ├── 🧹 enhance/rnnoise/        # vendored RNNoise denoiser
-│       └── 🗣️ whisper/                # vendored whisper.cpp / ggml
-└── 📚 docs/                  # Audio research knowledge base + roadmap
-```
-</details>
-
----
-
-## 🚀 Getting Started
-
-**📦 Just want to try it?** Grab the APK from [**Releases**](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases) (arm64 debug build) and sideload it.
-
-### 🧰 Prerequisites
-- 🤖 Android Studio (with NDK + CMake)
-- ☕ JDK 21 (the bundled JetBrains Runtime works)
-- 📱 An arm64 Android device (Android 9 / API 28+)
-
-### 🔨 Build & run
-```bash
-./gradlew :app:assembleDebug
-# APK → app/build/outputs/apk/debug/app-debug.apk
-```
-
-### ▶️ First-time setup
-1. 🎧 Plug in earphones (wired/USB for the lowest latency).
-2. 🎙️ Grant the **microphone** permission when asked.
-3. 🟢 Tap the big mic button to start streaming.
-4. 🎚️ Slide **Boost**, **Noise suppression** and **Extra loudness** to taste.
-5. 📝 (Optional) Download a Whisper model in Settings to enable live captions.
-
----
-
-<div align="center">
-
-### 🦻 Hearing assistance should work on any phone, with any earphones.
-
-### 👤 ashokvarmamatta
-
 <p align="center">
-<a href="https://github.com/ashokvarmamatta"><img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white" /></a> &nbsp;
-<a href="mailto:designforapps@gmail.com"><img src="https://img.shields.io/badge/Email-D14836?style=for-the-badge&logo=gmail&logoColor=white" /></a>
+  <img src="docs/banner.webp" alt="Three screens of Advance Hearing: the audio sliders, the home screen with the microphone button, and the microphone and output device picker" width="100%" />
 </p>
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0d1117,50:00D4AA,100:7C5CFC&height=80&section=footer" width="100%"/>
+<h1 align="center">Advance Hearing</h1>
 
-</div>
+<p align="center">
+  <b>An Android app that turns a phone and a pair of wired earphones into a hearing assistant.</b><br/>
+  The phone microphone picks up the room; the app removes noise, lifts quiet speech, turns your own voice down,
+  and plays the result into your ears. Optional live captions run on the phone with Whisper.
+</p>
+
+<p align="center">
+  <img alt="Android 9+" src="https://img.shields.io/badge/Android-9%2B_(API_28)-3ddc84?style=for-the-badge&logo=android&logoColor=white">
+  <img alt="arm64-v8a only" src="https://img.shields.io/badge/ABI-arm64--v8a-555?style=for-the-badge">
+  <img alt="Kotlin and C++" src="https://img.shields.io/badge/Kotlin_%2B_C%2B%2B-Compose_%2B_Oboe-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white">
+  <img alt="BSD 3-Clause licence" src="https://img.shields.io/badge/License-BSD_3--Clause-4caf50?style=for-the-badge">
+</p>
+
+---
+
+## Who it is for
+
+People who find speech hard to follow — a conversation across a table, the TV, a talk in a noisy room — and who
+have a phone and earphones but no hearing aid. Nothing leaves the phone except a one-time download of a caption
+model, if you turn captions on.
+
+## Get it
+
+| Version | Where | What it contains |
+|---|---|---|
+| **v1.4.0** | branch `fix/audio-audit-v1.4.0` — build from source (below) | everything this README describes |
+| v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
+
+To install an APK: copy it to the phone, open it, and allow "install unknown apps" for the app you opened it
+with. Requirements: Android 9 or newer, a 64-bit ARM phone (`arm64-v8a`; the APK has no other ABI). No account.
+
+## Use it
+
+1. Plug in **wired earphones** (3.5 mm or USB-C). Bluetooth works but adds a delay you will hear on your own voice.
+2. Open the app and allow the microphone.
+3. Tap the microphone button. If no earphones are connected, the app still listens but plays nothing (see
+   *Safety* below).
+4. Open **Audio controls** and adjust:
+
+| Control | Range | What it does |
+|---|---|---|
+| Device volume | 0–100 % | the phone's media volume |
+| Boost | 0 to +24 dB (default +12) | gain after all processing |
+| Microphone | −20 to +50 dB | gain before any processing |
+| Ear balance | left … right | sends more sound to one ear (stereo earphones only) |
+| Noise suppression | 0–100 % | neural noise removal, up to 24 dB of noise reduction |
+| Dynamic compression | 0–100 % | lifts soft speech by up to 20 dB, turns loud sound down |
+| My own voice reduction | 0–100 % | turns down sound much louder than a normal talker, by up to 24 dB |
+| Extra loudness | 0–100 % | up to +6 dB more gain |
+| Mic focus | near … far | favours close or distant sound (±9 dB) |
+
+**Sound routing** picks the microphone and the output separately. Keeping them on different devices (phone mic,
+earphone output) is what prevents howling.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.webp" width="200" alt="Home screen: READY state, output shown as phone speaker, the large microphone button, Record and Export buttons, and the sound routing panel"/><br/><sub><b>Home</b></sub></td>
+    <td align="center"><img src="docs/screenshots/audio-controls.webp" width="200" alt="Audio controls panel: device volume, boost, microphone gain, ear balance, noise suppression, compression, own voice reduction, extra loudness and mic focus sliders"/><br/><sub><b>Audio controls</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings-devices.webp" width="200" alt="Settings, audio devices: the list of microphones the phone reports, with Phone mic selected"/><br/><sub><b>Microphone picker</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings-whisper.webp" width="200" alt="Settings: sound output picker and the Whisper caption model list with Base downloaded"/><br/><sub><b>Output and caption models</b></sub></td>
+  </tr>
+</table>
+
+Captured on a Redmi `2311DRK48I` (Android 16) running v1.4.0. The sliders show that phone owner's own settings.
+
+## Permissions and privacy
+
+| Permission | Why |
+|---|---|
+| `RECORD_AUDIO` | the microphone is the input |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | keeps listening with the screen off |
+| `POST_NOTIFICATIONS` | the notification a foreground service must show |
+| `WAKE_LOCK` | keeps the CPU awake while streaming |
+| `MODIFY_AUDIO_SETTINGS` | the device-volume slider and audio routing |
+| `BLUETOOTH`, `BLUETOOTH_ADMIN`, `BLUETOOTH_CONNECT` | listing and routing to Bluetooth devices |
+| `INTERNET` | downloading a Whisper caption model; nothing else |
+
+Audio is processed on the phone and is not uploaded. The only network code is the model download in
+`WhisperModelManager.kt`, which fetches from `huggingface.co/ggerganov/whisper.cpp`. Recordings made with the
+Record button stay in the app's private storage until you export them.
+
+## What the app does to the sound
+
+```
+phone mic ─► input gain ─► noise removal (RNNoise, own thread) ─► 150 Hz high-pass ─► speech gate
+          ─► mic focus ─► compression ─► own-voice reduction ─► presence (+4 dB above 1.4 kHz)
+          ─► boost + ear balance ─► limiter (−1 dBFS) ─► earphones
+          └─► 7 kHz low-pass ─► 16 kHz ─► Whisper captions
+```
+
+Everything after the microphone runs in C++ (`app/src/main/cpp/`). The audio streams use Google's Oboe library
+in full-duplex mode at 48 kHz.
+
+## Safety
+
+An earlier version raised the media volume on start and could feed the phone speaker back into its own
+microphone. v1.4.0 removes all three causes:
+
+- the app never changes the media volume;
+- there is no fallback engine — if the native engine cannot start, nothing plays;
+- output is muted when it would go to the phone's own speaker or earpiece, including when you pick one by hand.
+
+<!-- src: app/src/main/java/com/thivyanstudios/hark/service/AudioStreamingService.kt -->
+```kotlin
+private fun applyOutputSafety(route: OutputRoute) {
+    val unsafe = !route.isConnected || pinnedOutputIsBuiltIn ||
+        route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+        route.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+    audioEngine.setOutputMuted(unsafe)
+    if (unsafe && _isStreaming.value) {
+        audioEngine.sendError("No earphones connected: sound output is muted to prevent feedback.")
+    }
+}
+```
+Full code: [AudioStreamingService.kt, lines 324–332](app/src/main/java/com/thivyanstudios/hark/service/AudioStreamingService.kt#L324-L332)
+
+## How it works
+
+### One callback carries every sample
+The output stream owns the only audio callback; Oboe's `FullDuplexStream` reads the microphone inside it, so input
+and output share one clock. Each block goes through the denoiser, then the speech chain, then to the earphones.
+
+<!-- src: app/src/main/cpp/hark_audio_engine.cpp -->
+```cpp
+oboe::DataCallbackResult HarkAudioEngine::processDuplex(
+        const float *input, int numInputFrames,
+        float *output, int numOutputFrames) {
+    // …
+    // Input-gain slider first, so the denoiser and every level threshold downstream see
+    // the mic at the level the user dialled in.
+    float inGain = mInputGain.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) mInBuf[i] = std::clamp(input[i] * inGain, -1.0f, 1.0f);
+
+    // Denoise. mDryBuf comes back delayed to line up with mWetBuf, so the chain can mix them.
+    if (mDebugBypass >= 1) {
+        for (int i = 0; i < n; ++i) { mDryBuf[i] = mInBuf[i]; mWetBuf[i] = mInBuf[i]; }
+    } else {
+        mEnhancer.process(mInBuf, mDryBuf, mWetBuf, n);
+    }
+    // …
+    if (mDebugBypass >= 2) {
+        for (int i = 0; i < n; ++i) { mOutL[i] = mInBuf[i]; mOutR[i] = mInBuf[i]; }
+    } else {
+        mChain.process(mDryBuf, mWetBuf, n, params, mOutL, mOutR);
+    }
+
+    // Muted: the processed signal is still recorded and metered, but nothing is played.
+    const bool muted = mOutputMuted.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) {
+        float l = mOutL[i];
+        float r = mOutR[i];
+        mMonoOut[i] = 0.5f * (l + r); // mono copy for the output recorder
+        if (muted) continue;          // output buffer was already zeroed by FullDuplexStream
+    // …
+    }
+    // …
+    return oboe::DataCallbackResult::Continue;
+}
+```
+Full code: [hark_audio_engine.cpp, lines 370–462](app/src/main/cpp/hark_audio_engine.cpp#L370-L462)
+
+The `mDebugBypass` branches are bench switches, set only with `adb shell setprop debug.hark.bypass`. They were used
+to prove the frame loss described next.
+
+### Noise removal runs on its own thread
+RNNoise (the vendored model, three 384-unit GRU layers) is too slow for the audio thread on a phone. Measured on a
+Redmi `2311DRK48I` with it inside the callback: the callback used 87.4 % of real time and the engine received
+23,693 microphone frames per second instead of 48,000. With the denoiser skipped: 2.5 % and 45,127 frames per
+second. So the denoiser now runs on a worker thread pinned to the fastest cores:
+
+<!-- src: app/src/main/cpp/enhance/audio_enhancer.cpp -->
+```cpp
+void workerLoop() {
+    pinToFastCores();
+    const int64_t mask = A_RING - 1;
+    int64_t consumed = produced.load();
+    float frame[F];
+    while (run.load(std::memory_order_acquire)) {
+        const int64_t w = written.load(std::memory_order_acquire);
+        // Too far behind to be useful (or the input ring has lapped us): jump to the
+        // newest whole frame. The skipped stretch is played un-denoised by process().
+        if (w - consumed > 3 * F) {
+            consumed = (w / F) * F - F;
+            validFrom.store(consumed, std::memory_order_release);
+        }
+        if (w - consumed >= F) {
+            for (int32_t t = 0; t < F; ++t) frame[t] = aIn[(consumed + t) & mask] * 32768.0f;
+            vad.store(rnnoise_process_frame(rnnoise, frame, frame), std::memory_order_release);
+            for (int32_t t = 0; t < F; ++t) aOut[(consumed + t) & mask] = frame[t] / 32768.0f;
+            consumed += F;
+            produced.store(consumed, std::memory_order_release);
+        } else {
+            sleepMicros(500);
+        }
+    }
+}
+```
+Full code: [audio_enhancer.cpp, lines 106–129](app/src/main/cpp/enhance/audio_enhancer.cpp#L106-L129)
+
+The audio thread only moves samples. It always reads the output a fixed 1,920 samples (40 ms) after the input, and
+mixes it with the input delayed by the same amount. If the worker is late, that stretch is played without noise
+removal instead of being dropped:
+
+<!-- src: app/src/main/cpp/enhance/audio_enhancer.cpp -->
+```cpp
+void AudioEnhancer::process(const float* in, float* dry, float* wet, int32_t numFrames) {
+    // …
+    if ((m == NrMode::Rnnoise || m == NrMode::Both) && mImpl->rnnoise) {
+        // …
+        if (s.async) {
+            // The worker thread denoises; this thread only moves samples. The output for
+            // input position p is taken exactly ASYNC_LATENCY samples later. If the worker
+            // has not delivered it by then, the (equally delayed) un-denoised sample is
+            // used for that stretch, so audio is never dropped or stalled.
+            // …
+            for (int32_t i = 0; i < numFrames; ++i) {
+                const float x = in[i];
+                const int64_t p = s.pos;
+                s.dryRing[p & dmask] = x;
+                s.aIn[p & amask] = x;
+                s.pos = p + 1;
+                s.written.store(p + 1, std::memory_order_release);
+
+                const int64_t src = p - Impl::ASYNC_LATENCY;
+                // …
+                const float d = s.dryRing[src & dmask];
+                const int64_t k = src + Impl::ALGO;
+                dry[i] = d;
+                // …
+                if (k >= validFrom && k < produced) {
+                    wet[i] = s.aOut[k & amask];
+                } else {
+                    wet[i] = d;
+                    ++missed;
+                }
+            }
+            // …
+            return;
+        }
+    // …
+    }
+// …
+}
+```
+Full code: [audio_enhancer.cpp, lines 233–330](app/src/main/cpp/enhance/audio_enhancer.cpp#L233-L330)
+
+The fixed delay on the dry signal matters. v1.3.0 mixed the denoised signal with the *undelayed* microphone: the
+same voice twice, 30 ms apart. Measured on clean speech, that mix had 15.3 dB of response ripple between 300 and
+3,000 Hz; the delay-matched mix has 0.7 dB.
+
+### Compression and own-voice reduction
+A phone microphone records a talker at conversational distance near −50 dBFS and your own voice much louder. The
+compressor gives soft sound the most gain and loud sound the least; the own-voice stage then turns down anything
+far above a normal talker — 2 dB down for every dB over the threshold.
+
+<!-- src: app/src/main/cpp/dsp/speech_chain.h -->
+```cpp
+void process(const float *dry, const float *wet, int32_t n, const ChainParams &p,
+             float *outL, float *outR) {
+    // …
+    for (int32_t i = 0; i < n; ++i) {
+        // …
+        // Own-voice ducker. With one microphone the only cue that a sound is the
+        // wearer's own voice is that it is much louder than anyone else's, so sound
+        // above the threshold is turned DOWN, 2 dB per dB over it, up to the slider's
+        // depth. Detected here (before compression changes the levels) and applied
+        // after the WDRC. It also ducks any other loud, close sound.
+        float ownGain = 1.0f;
+        if (ownAmount > 0.001f) {
+            const float a = std::fabs(x);
+            mOwnEnv += (a > mOwnEnv ? mOwnAtk : mOwnRel) * (a - mOwnEnv);
+            const float over = linToDb(mOwnEnv) - p.ownVoiceThresholdDb;
+            if (over > 0.0f) ownGain = dbToLin(-std::min(ownMaxDb, kOwnVoiceSlope * over));
+        }
+
+        // WDRC. Soft sounds get the full gain, gain falls smoothly as level rises, and
+        // loud sounds (the wearer's own voice) are turned down. The gain curve is
+        // continuous in level; the old one stepped by +8 dB at a threshold.
+        if (dyn > 0.001f) {
+            const float a = std::fabs(x);
+            mWdrcEnv += (a > mWdrcEnv ? mWdrcAtk : mWdrcRel) * (a - mWdrcEnv);
+            const float levelDb = linToDb(mWdrcEnv);
+            float gDb;
+            if (levelDb < kWdrcExpandDb) {
+                gDb = std::max(0.0f, wdrcMaxDb - (kWdrcExpandDb - levelDb));
+            } else if (levelDb <= kWdrcKneeLoDb) {
+                gDb = wdrcMaxDb;
+            } else {
+                gDb = std::max(wdrcMinDb, wdrcMaxDb - wdrcSlope * (levelDb - kWdrcKneeLoDb));
+            }
+            x *= dbToLin(gDb);
+        }
+        x *= ownGain;
+    // …
+    }
+}
+```
+Full code: [speech_chain.h, lines 126–224](app/src/main/cpp/dsp/speech_chain.h#L126-L224)
+
+On a synthetic test scene (a talker at −50 dBFS, your voice at −30 dBFS, +12 dB boost), own-voice reduction at
+50 % brought your voice level with the other talker (0.6 dB apart); at 100 % your voice ended 6.2 dB below.
+With one microphone the only cue is loudness, so a loud sound right next to the phone is turned down as well.
+
+## Measured, not assumed
+
+The DSP code has no Android dependency, so the exact code that runs in the app can be run over WAV files. The
+harness in [`app/src/main/cpp/tests/`](app/src/main/cpp/tests/README.md) is built for arm64 with the NDK and runs
+on a phone over `adb`. The numbers in this README come from it and from the app's own stream statistics; the
+evidence and a claims ledger are in [`research/`](research/README.md).
+
+| Measurement | v1.3.0 | v1.4.0 |
+|---|---|---|
+| Ripple of the noise-removal mix, 300–3,000 Hz | 15.3 dB | 0.7 dB |
+| Talker at −50 dBFS, output level (0 dB boost) | −60.6 dBFS | −41.1 dBFS |
+| Gap between your voice and the other talker | 34.1 dB | 11.6 dB |
+| Output peak at +24 dB boost | — | −1.01 dBFS |
+
+The v1.3.0 column comes from a Python port of the old chain run on the same scene. Not yet measured on a phone:
+whether the worker thread keeps up (the app logs this as `denoiserMissedFrames` in its `Stream stats` line).
+
+## Live captions
+
+Turn on **Show transcription tabs** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
+resampled to 16 kHz and passed to whisper.cpp on the phone.
+
+| Model | Download size |
+|---|---|
+| Tiny (Fastest) — `ggml-tiny.en-q8_0` | 31 MB |
+| Base (Standard) — `ggml-base-q8_0` | 77 MB |
+| Base English (Improved) — `ggml-base.en-q8_0` | 77 MB |
+| Turbo (Flagship Only) — `ggml-large-v3-turbo-q5_0` | 550 MB |
+
+## Build
+
+```console
+$ ./gradlew :app:assembleDebug
+$ ./gradlew :app:testDebugUnitTest
+```
+
+The APK lands in `app/build/outputs/apk/debug/`. The native build needs NDK `29.0.14206865` and CMake `3.22.1`;
+the first build compiles the 724,231-line RNNoise weight table and takes several minutes. Exact setup:
+[docs/BUILD.md](docs/BUILD.md).
+
+| Tool | Version (from the build files) |
+|---|---|
+| Android Gradle Plugin | 9.2.1 |
+| Kotlin | 2.3.10 |
+| Compose BOM | 2026.02.01 |
+| Oboe | 1.10.0 |
+| Hilt | 2.59.2 |
+| compileSdk / minSdk | 36 / 28 |
+
+## Structure
+
+| Path | Owns | Lines |
+|---|---|---:|
+| `app/src/main/cpp/hark_audio_engine.{h,cpp}` | Oboe streams, the callback, stream statistics | 656 |
+| `app/src/main/cpp/dsp/speech_chain.h` | high-pass, speech gate, compression, own-voice reduction, limiter | 265 |
+| `app/src/main/cpp/enhance/audio_enhancer.{h,cpp}` | RNNoise wrapper and its worker thread | 436 |
+| `app/src/main/cpp/jni_bridge.cpp`, `whisper_bridge.cpp` | Kotlin ↔ C++ | 474 |
+| `app/src/main/cpp/wav_recorder.h` | lock-free WAV recording for the Record button | 106 |
+| `app/src/main/cpp/tests/` | offline harness (C++ runner + Python measurements) | 338 |
+| `app/src/main/cpp/enhance/rnnoise/`, `whisper/` | vendored RNNoise (32 files) and whisper.cpp / ggml (78 files) | — |
+| `app/src/main/java/…/hark/audio/` | engine wrapper, device lists, output routes | 1,092 |
+| `app/src/main/java/…/hark/service/` | foreground service: start/stop, routing, safety, captions loop | 835 |
+| `app/src/main/java/…/hark/ui/` | Compose screens and view-models | 3,601 |
+| `app/src/main/java/…/hark/data/` | DataStore settings, Room caption history, model downloads | 472 |
+| `research/` | audit findings, measurements, claims ledger, source leads | — |
+
+The app is Kotlin with Jetpack Compose, Hilt for dependency injection, Room for caption history and DataStore for
+settings.
+
+## Credits and licence
+
+Started from HARK by Thivyan Pillay. BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
+[`app/src/main/cpp/enhance/rnnoise/COPYING`](app/src/main/cpp/enhance/rnnoise/COPYING) — and
+[whisper.cpp](https://github.com/ggerganov/whisper.cpp) / ggml, whose licence file is not yet vendored in this repo.

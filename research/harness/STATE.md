@@ -46,7 +46,7 @@ push, will do remaining later")
   carried, and its Results section is empty. Role 03 has registered no scout lead.
 - Q-02..Q-06 in `CHARTER.md`; SC-1, SC-2, SC-5, SC-6, SC-7 unsent.
 - SELF-AUDIT.md does not exist; Gate D not attempted; no report written.
-- App `README.md` and `docs/learning/HANDOFF.md` still describe v1.3.0.
+- `docs/learning/HANDOFF.md` still describes v1.3.0 (`README.md` was rewritten for v1.4.0 on 2026-10-15, see `readme-kit/`).
 - Bench switches `debug.hark.inperf`, `debug.hark.inpreset`, `debug.hark.bypass` are in
   the engine; they do nothing unless set with `adb shell setprop`. Remove before a release.
 
