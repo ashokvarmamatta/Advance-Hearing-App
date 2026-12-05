@@ -16,9 +16,13 @@ local.properties
 /app/release/
 /app/src/main/assets/adi-registration.properties
 .claude/
+.agents/
 /.idea/
 *.apk
 release/
 
-# Research concept: raw artefacts and clones stay out of the app history
-/research/data/raw/
+# Research, learning, and agent workspace files (kept in Advance-Hearing-App-research)
+research/
+readme-kit/
+docs/learning/
+docs/research/

@@ -332,8 +332,7 @@ With one microphone the only cue is loudness, so a loud sound right next to the 
 
 The DSP code has no Android dependency, so the exact code that runs in the app can be run over WAV files. The
 harness in [`app/src/main/cpp/tests/`](app/src/main/cpp/tests/README.md) is built for arm64 with the NDK and runs
-on a phone over `adb`. The numbers in this README come from it and from the app's own stream statistics; the
-evidence and a claims ledger are in [`research/`](research/README.md).
+on a phone over `adb`. The numbers in this README come from it and from the app's own stream statistics.
 
 | Measurement | v1.3.0 | v1.4.0 |
 |---|---|---|
@@ -392,7 +391,6 @@ the first build compiles the 724,231-line RNNoise weight table and takes several
 | `app/src/main/java/…/hark/service/` | foreground service: start/stop, routing, safety, captions loop | 835 |
 | `app/src/main/java/…/hark/ui/` | Compose screens and view-models | 3,601 |
 | `app/src/main/java/…/hark/data/` | DataStore settings, Room caption history, model downloads | 472 |
-| `research/` | audit findings, measurements, claims ledger, source leads | — |
 
 The app is Kotlin with Jetpack Compose, Hilt for dependency injection, Room for caption history and DataStore for
 settings.

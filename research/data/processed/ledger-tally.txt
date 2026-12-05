@@ -1,7 +1,0 @@
-rows 28
-VERIFIED 1
-SINGLE-SOURCE 18
-DISPUTED 1
-INFERRED 8
-quotes checked 34
-failures 0
