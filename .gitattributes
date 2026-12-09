@@ -1,0 +1,4 @@
+# Exclude vendored C/C++ dependencies and generated weight tables from GitHub language stats
+app/src/main/cpp/enhance/rnnoise/** linguist-vendored
+app/src/main/cpp/whisper/** linguist-vendored
+app/src/main/cpp/third_party/** linguist-vendored
