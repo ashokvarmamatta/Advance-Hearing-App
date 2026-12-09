@@ -1,20 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher foreground (brand teal): an ear with two sound arcs arriving. Designed in svgTrainer
+     (generated/advance-hearing-icon/advance-hearing-icon.svg); ear path after Lucide (ISC), see NOTICE-icons.md.
+     108-unit adaptive canvas; the glyph stays inside the 66-unit safe circle, so every launcher mask keeps it whole. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="960"
-    android:viewportHeight="960">
-  <group android:scaleX="0.5265958"
-      android:scaleY="0.5265958"
-      android:translateX="231.91489"
-      android:translateY="236.59575">
-    <path
-        android:pathData="M280,880q57,0 100,-34t62,-90q17,-50 36.5,-74t64.5,-56q67,-48 102,-119.5T680,360q0,-118 -81,-199t-199,-81q-118,0 -199,81t-81,199h80q0,-85 57.5,-142.5T400,160q85,0 142.5,57.5T600,360q0,59 -28,113.5T493,564q-48,34 -76.5,65.5T371,715q-11,35 -33.5,60T280,800q-32,0 -56,-23.5T200,720q0,-26 5,-51.5t16,-46.5l68,54 100,-176q61,5 106,-36.5T540,360q0,-58 -41,-99t-99,-41q-65,0 -106.5,49T262,381L97,524l60,48q-20,32 -28.5,70.5T120,720q0,66 47,113t113,47ZM712,670q62,-63 95,-143.5T840,360q0,-88 -33,-168.5T712,48l-58,56q51,51 78.5,117T760,360q0,72 -27.5,137.5T654,614l58,56ZM265,556l-42,-34 75,-66 7.5,7.5q3.5,3.5 7.5,6.5l-48,86ZM357.5,402.5Q340,385 340,360t17.5,-42.5Q375,300 400,300t42.5,17.5Q460,335 460,360t-17.5,42.5Q425,420 400,420t-42.5,-17.5ZM268,506ZM400,360Z"
-        android:fillColor="#FFFFFF"/>
-  </group>
-  <!-- Boost mark: three ascending bars (sound levels) within the adaptive safe zone -->
-  <group android:translateX="372" android:translateY="300">
-    <path android:pathData="M0,150 h44 v60 h-44 z" android:fillColor="#FFD54F"/>
-    <path android:pathData="M84,90 h44 v120 h-44 z" android:fillColor="#FFD54F"/>
-    <path android:pathData="M168,20 h44 v190 h-44 z" android:fillColor="#FFD54F"/>
-  </group>
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M37.06,66.06 A28,28 0 0,1 37.06,33.94" android:strokeColor="#FF5CE1C6" android:strokeAlpha="0.5"
+        android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <path android:pathData="M43.62,61.47 A20,20 0 0,1 43.62,38.53" android:strokeColor="#FF5CE1C6"
+        android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"/>
+    <group android:translateX="38" android:translateY="29" android:scaleX="2" android:scaleY="2">
+        <path android:pathData="M6,8.5a6.5,6.5 0 1,1 13,0c0,6 -6,6 -6,10a3.5,3.5 0 1,1 -7,0" android:strokeColor="#FF5CE1C6"
+            android:strokeWidth="2.75" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+        <path android:pathData="M15,8.5a2.5,2.5 0 0,0 -5,0v1a2,2 0 1,1 0,4" android:strokeColor="#FF5CE1C6"
+            android:strokeWidth="2.75" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    </group>
 </vector>

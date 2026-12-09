@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <oboe/FifoBuffer.h>
+#include <oboe/OboeExtensions.h>
+#include <chrono>
 #include <sys/system_properties.h>
 #include <cstdlib>
 #include <ctime>
@@ -40,27 +42,44 @@ private:
     HarkAudioEngine *mEngine;
 };
 
-HarkAudioEngine::HarkAudioEngine() = default;
+HarkAudioEngine::HarkAudioEngine()
+        // Whisper.cpp expects 16 kHz; 10 s capacity. Allocated ONCE for the engine's lifetime:
+        // Kotlin's transcription thread reads it without the stream lock, so it must never be
+        // freed or replaced while the engine exists (X1 gate A6).
+        : mTranscriptionFifo(std::make_unique<oboe::FifoBuffer>(sizeof(float), 160000)) {}
 
 HarkAudioEngine::~HarkAudioEngine() {
     stop();
 }
 
 bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
+    // The device-native rate and burst that Kotlin passes in are ignored on purpose (see below).
+    (void) sampleRate;
+    (void) framesPerBurst;
     std::lock_guard<std::mutex> lock(mStreamLock);
+    mWantRunning.store(true, std::memory_order_release);
     closeStreams();
+    // Drop audio left from the previous session. Safe here: Kotlin starts its reader after start().
+    float dump[256];
+    while (mTranscriptionFifo->read(dump, 256) > 0) {}
 
+    bool ok = openStreamsLocked(true);
+    if (!ok && mOutputDeviceId.load(std::memory_order_acquire) > 0) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "Pinned output device refused; retrying with the system route");
+        ok = openStreamsLocked(false);
+    }
+    mState.store(static_cast<int32_t>(ok ? State::Running : State::Failed), std::memory_order_release);
+    if (!ok) mWantRunning.store(false, std::memory_order_release);
+    return ok;
+}
+
+bool HarkAudioEngine::openStreamsLocked(bool pinOutput) {
     // The denoiser is a 48 kHz model, so the engine always runs at 48 kHz and lets Oboe
     // resample on the rare device whose native rate differs. The device-native rate that
     // Kotlin passes in is ignored on purpose.
-    (void) sampleRate;
-    (void) framesPerBurst;
     mSampleRate = kEngineSampleRate;
     mResampleAccumulator = 0;
     mPreviousXRuns = 0;
-
-    // Whisper.cpp expects 16 kHz; 10 s capacity.
-    mTranscriptionFifo = std::make_unique<oboe::FifoBuffer>(sizeof(float), 160000);
 
     mDuplex = std::make_unique<HarkDuplex>(this);
 
@@ -78,6 +97,7 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
             ->setUsage(oboe::Usage::Media)
             ->setContentType(oboe::ContentType::Movie)
             ->setDataCallback(mDuplex.get())
+            ->setRoutingCallback(mRoute)
             ->setErrorCallback(this);
 
     if (mUseSessionEffects.load(std::memory_order_acquire)) {
@@ -87,13 +107,24 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     // Optionally pin a specific OUTPUT device (e.g. force the phone speaker or a wired headset
     // while the mic is on a Bluetooth earbud) — separating mic and speaker kills feedback howl.
     int32_t outDev = mOutputDeviceId.load(std::memory_order_acquire);
-    if (outDev > 0) outBuilder.setDeviceId(outDev);
+    if (pinOutput && outDev > 0) outBuilder.setDeviceId(outDev);
 
     oboe::Result result = outBuilder.openStream(mOutStream);
     if (result != oboe::Result::OK) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening output stream: %s", oboe::convertToText(result));
         return false;
     }
+
+    // Where the stream REALLY plays. AAudio reports the opened device; OpenSL ES may only echo
+    // the requested id, so there the route stays unknown and the Kotlin mute decision governs.
+    if (mOutStream->usesAAudio()) {
+        const auto ids = mOutStream->getDeviceIds();
+        mRoute->device.store(ids.size() == 1 ? ids.front() : 0, std::memory_order_release);
+    } else {
+        mRoute->device.store(RouteWatch::kRouteUnknown, std::memory_order_release);
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Output routed to device %d (approved %d)",
+                        mRoute->device.load(), mApprovedOutput.load());
 
     int32_t actualRate = mOutStream->getSampleRate();
     int32_t outBurst = mOutStream->getFramesPerBurst();
@@ -111,9 +142,9 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     mTapLp1.reset();
     mTapLp2.reset();
 
-    mOutputSessionId = mUseSessionEffects.load(std::memory_order_acquire)
-                       ? static_cast<int32_t>(mOutStream->getSessionId())
-                       : -1;
+    mOutputSessionId.store(mUseSessionEffects.load(std::memory_order_acquire)
+                           ? static_cast<int32_t>(mOutStream->getSessionId())
+                           : -1, std::memory_order_release);
 
     // ---- open INPUT second, with NO data callback (FullDuplexStream reads it) ----
     // Optionally pin a specific mic (e.g. the phone's built-in mic) instead of letting the
@@ -188,6 +219,9 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     mStatLate.store(0);
     mDebugBypass = debugProp("debug.hark.bypass", 0);
     mStartNanos = nowNanos();
+    logGrantedModes();
+    mLiveOut.store(mOutStream.get(), std::memory_order_release);
+    mLiveIn.store(mInStream.get(), std::memory_order_release);
 
     mDuplex->setSharedInputStream(mInStream);
     mDuplex->setSharedOutputStream(mOutStream);
@@ -203,8 +237,121 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
 }
 
 void HarkAudioEngine::stop() {
+    mWantRunning.store(false, std::memory_order_release);   // a queued restart sees this and gives up
+    {
+        std::lock_guard<std::mutex> lock(mStreamLock);
+        closeStreams();
+        mState.store(static_cast<int32_t>(State::Stopped), std::memory_order_release);
+    }
+    // A new session starts with nothing approved: Kotlin must check the route again.
+    // (A disconnect restart keeps the approval, so the same device plays on at once and a
+    // different one stays silent until Kotlin approves it.)
+    mApprovedOutput.store(0, std::memory_order_release);
+    mRoute->device.store(RouteWatch::kRouteUnknown, std::memory_order_release);
+    std::lock_guard<std::mutex> g(mRestartThreadLock);
+    if (mRestartThread.joinable()) mRestartThread.join();
+}
+
+void HarkAudioEngine::logGrantedModes() {
+    // X1 gate A4: what was ASKED for is not what was GRANTED. Exclusive and MMAP can silently
+    // fall back to the shared mixer path, which adds latency; say so in the log.
+    auto describe = [](const char *dir, oboe::AudioStream *st) {
+        if (!st) return;
+        const bool exclusive = st->getSharingMode() == oboe::SharingMode::Exclusive;
+        const bool lowLat = st->getPerformanceMode() == oboe::PerformanceMode::LowLatency;
+        const bool mmap = oboe::OboeExtensions::isMMapUsed(st);
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "Granted %s: api=%s sharing=%s perf=%s mmap=%d rate=%d burst=%d buffer=%d capacity=%d device=%d",
+                            dir, st->usesAAudio() ? "AAudio" : "OpenSLES",
+                            exclusive ? "Exclusive" : "Shared", lowLat ? "LowLatency" : "Other",
+                            mmap ? 1 : 0, st->getSampleRate(), st->getFramesPerBurst(),
+                            st->getBufferSizeInFrames(), st->getBufferCapacityInFrames(), st->getDeviceId());
+        if (!exclusive) {
+            __android_log_print(ANDROID_LOG_WARN, TAG,
+                                "%s stream fell back to SHARED (Exclusive was requested or refused): mixer path, higher latency", dir);
+        }
+        if (!lowLat) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "%s stream is not LowLatency: no fast path", dir);
+        }
+    };
+    describe("output", mOutStream.get());
+    describe("input", mInStream.get());
+}
+
+int32_t HarkAudioEngine::getDiagnostics(float *out, int32_t capacity) {
+    if (!out || capacity <= 0) return 0;
+    float d[kDiagCount];
+    for (float &v : d) v = -1.0f;
     std::lock_guard<std::mutex> lock(mStreamLock);
-    closeStreams();
+    d[kDiagState] = static_cast<float>(mState.load(std::memory_order_acquire));
+    d[kDiagRestarts] = static_cast<float>(mRestartCount.load(std::memory_order_acquire));
+    d[kDiagTranscriptionDrops] = static_cast<float>(mTranscriptionDrops.load(std::memory_order_relaxed));
+    d[kDiagLateCallbacks] = static_cast<float>(mStatLate.load(std::memory_order_relaxed));
+    if (mStartNanos > 0) {
+        const double secs = static_cast<double>(nowNanos() - mStartNanos) / 1e9;
+        if (secs > 0) d[kDiagCpuPercent] = static_cast<float>(100.0 * (mStatBusyNanos.load() / 1e9) / secs);
+    }
+    // X1 gate A3: measured latency. calculateLatencyMillis() uses the stream's hardware
+    // timestamps; it fails (and we report -1) until the stream has been running briefly.
+    float total = 0.0f;
+    bool haveTotal = true;
+    if (mOutStream) {
+        auto lat = mOutStream->calculateLatencyMillis();
+        if (lat) d[kDiagOutLatencyMs] = static_cast<float>(lat.value()); else haveTotal = false;
+        d[kDiagOutExclusive] = mOutStream->getSharingMode() == oboe::SharingMode::Exclusive ? 1.0f : 0.0f;
+        d[kDiagOutLowLatency] = mOutStream->getPerformanceMode() == oboe::PerformanceMode::LowLatency ? 1.0f : 0.0f;
+        d[kDiagOutMMap] = oboe::OboeExtensions::isMMapUsed(mOutStream.get()) ? 1.0f : 0.0f;
+        auto xr = mOutStream->getXRunCount();
+        if (xr) d[kDiagOutXRuns] = static_cast<float>(xr.value());
+        d[kDiagOutBufferFrames] = static_cast<float>(mOutStream->getBufferSizeInFrames());
+        d[kDiagOutBurst] = static_cast<float>(mOutStream->getFramesPerBurst());
+        d[kDiagSampleRate] = static_cast<float>(mOutStream->getSampleRate());
+    } else {
+        haveTotal = false;
+    }
+    if (mInStream) {
+        auto lat = mInStream->calculateLatencyMillis();
+        if (lat) d[kDiagInLatencyMs] = static_cast<float>(lat.value()); else haveTotal = false;
+        d[kDiagInExclusive] = mInStream->getSharingMode() == oboe::SharingMode::Exclusive ? 1.0f : 0.0f;
+        d[kDiagInLowLatency] = mInStream->getPerformanceMode() == oboe::PerformanceMode::LowLatency ? 1.0f : 0.0f;
+        d[kDiagInMMap] = oboe::OboeExtensions::isMMapUsed(mInStream.get()) ? 1.0f : 0.0f;
+        auto xr = mInStream->getXRunCount();
+        if (xr) d[kDiagInXRuns] = static_cast<float>(xr.value());
+    } else {
+        haveTotal = false;
+    }
+    // The app's own delay: the denoiser's look-ahead, which the dry path is delayed to match.
+    const int32_t rate = mSampleRate > 0 ? mSampleRate : kEngineSampleRate;
+    d[kDiagDspLatencyMs] = 1000.0f * static_cast<float>(mEnhancer.latencyFrames()) / static_cast<float>(rate);
+    if (haveTotal) total = d[kDiagOutLatencyMs] + d[kDiagInLatencyMs] + d[kDiagDspLatencyMs];
+    d[kDiagTotalLatencyMs] = haveTotal ? total : -1.0f;
+    const int32_t n = std::min(capacity, static_cast<int32_t>(kDiagCount));
+    for (int32_t i = 0; i < n; ++i) out[i] = d[i];
+    return n;
+}
+
+void HarkAudioEngine::restartAfterDisconnect() {
+    // Runs on mRestartThread. Up to 3 tries with a short back-off: right after an unplug the
+    // new route is sometimes not ready yet.
+    bool ok = false;
+    for (int attempt = 0; attempt < 3 && !ok; ++attempt) {
+        if (attempt > 0) std::this_thread::sleep_for(std::chrono::milliseconds(300 * attempt));
+        std::lock_guard<std::mutex> lock(mStreamLock);
+        if (!mWantRunning.load(std::memory_order_acquire)) break;   // the user stopped meanwhile
+        closeStreams();
+        ok = openStreamsLocked(true);
+        if (!ok && mOutputDeviceId.load(std::memory_order_acquire) > 0) ok = openStreamsLocked(false);
+        __android_log_print(ok ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, TAG,
+                            "Restart after disconnect, attempt %d: %s", attempt + 1, ok ? "running" : "failed");
+    }
+    if (ok) {
+        mRestartCount.fetch_add(1, std::memory_order_acq_rel);
+        mState.store(static_cast<int32_t>(State::Running), std::memory_order_release);
+    } else {
+        mState.store(static_cast<int32_t>(mWantRunning.load() ? State::Failed : State::Stopped),
+                     std::memory_order_release);
+    }
+    mRestartPending.store(false, std::memory_order_release);
 }
 
 void HarkAudioEngine::logStreamStats() {
@@ -231,6 +378,8 @@ void HarkAudioEngine::logStreamStats() {
 }
 
 void HarkAudioEngine::closeStreams() {
+    mLiveOut.store(nullptr, std::memory_order_release);
+    mLiveIn.store(nullptr, std::memory_order_release);
     logStreamStats();
     if (mDuplex) mDuplex->stop();
     if (mOutStream) { mOutStream->stop(); mOutStream->close(); mOutStream.reset(); }
@@ -239,14 +388,13 @@ void HarkAudioEngine::closeStreams() {
     mEnhancer.shutdown();
     mInputRec.stop();
     mOutputRec.stop();
-    mTranscriptionFifo.reset();
-    mFifoBuffer.reset();
-    mOutputSessionId = -1;
+    mFifoBuffer.reset();   // (unused) -- the transcription FIFO is deliberately kept, see the constructor
+    mOutputSessionId.store(-1, std::memory_order_release);
 }
 
 int32_t HarkAudioEngine::readTranscriptionData(float *target, int32_t numFrames) {
-    if (!mTranscriptionFifo) return 0;
-    return mTranscriptionFifo->read(target, numFrames);
+    if (!target || numFrames <= 0) return 0;
+    return mTranscriptionFifo->read(target, numFrames);   // single consumer: Kotlin's reader
 }
 
 float HarkAudioEngine::getTranscriptionLevel() {
@@ -308,7 +456,7 @@ void HarkAudioEngine::setUseSessionEffects(bool enabled) {
     mUseSessionEffects.store(enabled, std::memory_order_release);
 }
 int32_t HarkAudioEngine::getOutputSessionId() const {
-    return mOutputSessionId;
+    return mOutputSessionId.load(std::memory_order_acquire);
 }
 bool HarkAudioEngine::startRecording(const char *micPath, const char *outPath, int32_t rate) {
     (void) rate; // the WAV header must carry the rate the engine really runs at
@@ -432,7 +580,14 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
     }
 
     // Muted: the processed signal is still recorded and metered, but nothing is played.
-    const bool muted = mOutputMuted.load(std::memory_order_acquire);
+    // Two independent locks on the speaker: the Kotlin route decision, and (when AAudio knows
+    // the real route) that the device actually playing is the one Kotlin approved. A route
+    // change Android makes on its own (headset drops, sound moves to the loudspeaker) is
+    // silenced in this buffer, before Kotlin has even heard about it.
+    const int32_t routed = mRoute->device.load(std::memory_order_acquire);
+    const bool routeUnapproved = routed != RouteWatch::kRouteUnknown &&
+                                 routed != mApprovedOutput.load(std::memory_order_acquire);
+    const bool muted = mOutputMuted.load(std::memory_order_acquire) || routeUnapproved;
     for (int i = 0; i < n; ++i) {
         float l = mOutL[i];
         float r = mOutR[i];
@@ -452,9 +607,13 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
     if (mOutStream) {
         auto xr = mOutStream->getXRunCount();
         if (xr && xr.value() > mPreviousXRuns) {
+            // X1 gate A5: one burst more per new underrun, never past the capacity.
             mPreviousXRuns = xr.value();
-            int32_t newSize = mOutStream->getBufferSizeInFrames() + mOutStream->getFramesPerBurst();
-            mOutStream->setBufferSizeInFrames(newSize);
+            const int32_t cap = mOutStream->getBufferCapacityInFrames();
+            const int32_t cur = mOutStream->getBufferSizeInFrames();
+            if (cur < cap) {
+                mOutStream->setBufferSizeInFrames(std::min(cap, cur + mOutStream->getFramesPerBurst()));
+            }
         }
     }
 
@@ -462,7 +621,7 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
 }
 
 void HarkAudioEngine::pushToTranscriptionFifo(const float* data, int32_t numFrames) {
-    if (!mTranscriptionFifo || !data || numFrames <= 0) return;
+    if (!data || numFrames <= 0) return;
 
     double skip = (double)mSampleRate / 16000.0;
     int32_t resampledCount = 0;
@@ -478,14 +637,31 @@ void HarkAudioEngine::pushToTranscriptionFifo(const float* data, int32_t numFram
     mResampleAccumulator -= (double)numFrames;
 
     if (resampledCount > 0) {
-        int32_t written = mTranscriptionFifo->write(mResampleBuffer, resampledCount);
+        // Single producer (this audio thread), single consumer (Kotlin). When the reader falls
+        // behind, the NEWEST samples are dropped and counted. The old code drained the whole
+        // FIFO from here, i.e. read from the producer side, which breaks the one-reader rule
+        // and threw away 10 s of audio at once.
+        const int32_t written = mTranscriptionFifo->write(mResampleBuffer, resampledCount);
         if (written < resampledCount) {
-            float dump[256];
-            while (mTranscriptionFifo->read(dump, 256) > 0);
+            mTranscriptionDrops.fetch_add(resampledCount - (written > 0 ? written : 0), std::memory_order_relaxed);
         }
     }
 }
 
 void HarkAudioEngine::onErrorAfterClose(oboe::AudioStream *audioStream, oboe::Result error) {
-    __android_log_print(ANDROID_LOG_ERROR, TAG, "Stream error: %s", oboe::convertToText(error));
+    // X1 gate A2. Oboe has already closed `audioStream` on its own thread. Typical cause:
+    // ErrorDisconnected when a headset is unplugged or the route changes. Reopen on a
+    // separate thread, as Oboe's guide describes; never from here and never from the callback.
+    __android_log_print(ANDROID_LOG_WARN, TAG, "Stream error after close: %s", oboe::convertToText(error));
+    if (audioStream != mLiveOut.load(std::memory_order_acquire) &&
+        audioStream != mLiveIn.load(std::memory_order_acquire)) {
+        return;   // a stream we already replaced (the other half of the pair reporting the same unplug)
+    }
+    if (!mWantRunning.load(std::memory_order_acquire)) return;
+    bool expected = false;
+    if (!mRestartPending.compare_exchange_strong(expected, true)) return;   // one restart at a time
+    mState.store(static_cast<int32_t>(State::Restarting), std::memory_order_release);
+    std::lock_guard<std::mutex> g(mRestartThreadLock);
+    if (mRestartThread.joinable()) mRestartThread.join();   // the previous restart has finished
+    mRestartThread = std::thread([this] { restartAfterDisconnect(); });
 }

@@ -1,0 +1,5 @@
+Oboe 1.11.2 (https://github.com/google/oboe/releases/tag/1.11.2), Apache-2.0.
+Vendored 2026-12-09 unmodified (src/, include/, CMakeLists.txt, LICENSE) so it links statically
+into libhark.so with c++_static: removes liboboe.so and libc++_shared.so from the APK.
+1.11.x adds AudioStreamRoutingCallback (used to verify the real output route in the callback).
+Upgraded from 1.10.0 the same day.

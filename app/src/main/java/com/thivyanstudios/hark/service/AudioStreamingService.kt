@@ -1,52 +1,77 @@
 package com.thivyanstudios.hark.service
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.app.*
+import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.*
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Binder
 import android.os.Build
-import android.os.Handler
 import android.os.IBinder
-import android.os.Looper
 import android.os.PowerManager
-import androidx.annotation.RequiresPermission
 import com.thivyanstudios.hark.R
 import com.thivyanstudios.hark.audio.AudioEngine
-import com.thivyanstudios.hark.audio.model.AudioEngineEvent
 import com.thivyanstudios.hark.audio.model.OutputRoute
-import com.thivyanstudios.hark.data.UserPreferencesRepository
-import com.thivyanstudios.hark.di.IoDispatcher
-import com.thivyanstudios.hark.di.MainDispatcher
-import com.thivyanstudios.hark.util.HarkLog
-import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineDispatcher
+import com.thivyanstudios.hark.core.AppDispatchers
+import com.thivyanstudios.hark.core.log.HarkLog
+import com.thivyanstudios.hark.data.device.AudioDeviceRepository
+import com.thivyanstudios.hark.data.device.AudioDevices
+import com.thivyanstudios.hark.data.preferences.UserPreferences
+import com.thivyanstudios.hark.data.preferences.UserPreferencesRepository
+import com.thivyanstudios.hark.data.transcription.TranscriptionRepository
+import com.thivyanstudios.hark.data.whisper.WhisperModelManager
+import com.thivyanstudios.hark.domain.StreamingController
+import com.thivyanstudios.hark.domain.model.AudioMeter
+import com.thivyanstudios.hark.domain.model.CaptionStatus
+import com.thivyanstudios.hark.domain.model.SoundEvent
+import com.thivyanstudios.hark.domain.usecase.ComputeEngineSettingsUseCase
+import com.thivyanstudios.hark.domain.usecase.DetectSoundEventsUseCase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import javax.inject.Inject
-import kotlin.math.pow
+import org.koin.android.ext.android.inject
 
-@AndroidEntryPoint
-class AudioStreamingService : Service(), AudioStreamingController {
+/**
+ * Foreground service that owns the audio session: engine start/stop, routing, the meter loop and
+ * the Whisper transcription loop.
+ *
+ * Ordering: every engine start and stop runs on [engineLane], a one-thread lane, so a quick
+ * stop-then-start (a device change, a routing change) always closes the old streams before the
+ * new ones open. Before, both went to the shared IO pool and could run in either order.
+ */
+class AudioStreamingService : Service(), StreamingController {
+
+    private val audioEngine: AudioEngine by inject()
+    private val preferences: UserPreferencesRepository by inject()
+    private val devicesRepo: AudioDeviceRepository by inject()
+    private val whisperModels: WhisperModelManager by inject()
+    private val history: TranscriptionRepository by inject()
+    private val notificationHelper: NotificationHelper by inject()
+    private val dispatchers: AppDispatchers by inject()
+    private val computeEngineSettings: ComputeEngineSettingsUseCase by inject()
+    private val detectSoundEvents: DetectSoundEventsUseCase by inject()
 
     private val binder = LocalBinder()
-    
-    @Inject
-    lateinit var whisperModelManager: com.thivyanstudios.hark.data.WhisperModelManager
+    inner class LocalBinder : Binder() {
+        fun getService(): StreamingController = this@AudioStreamingService
+    }
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming = _isStreaming.asStateFlow()
@@ -54,126 +79,56 @@ class AudioStreamingService : Service(), AudioStreamingController {
     private val _transcription = MutableStateFlow("")
     override val transcription = _transcription.asStateFlow()
 
-    private val _activeSoundEvents = MutableStateFlow<List<com.thivyanstudios.hark.ui.SoundEvent>>(emptyList())
+    private val _activeSoundEvents = MutableStateFlow<List<SoundEvent>>(emptyList())
     override val activeSoundEvents = _activeSoundEvents.asStateFlow()
 
-    private val _audioLevel = MutableStateFlow(0f)
-    override val audioLevel = _audioLevel.asStateFlow()
+    private val _captionStatus = MutableStateFlow(CaptionStatus.Off)
+    override val captionStatus = _captionStatus.asStateFlow()
 
-    private val _soundHue = MutableStateFlow(0f)
-    override val soundHue = _soundHue.asStateFlow()
-
-    private val fullTranscript = StringBuilder()
-    private var lastTranscriptionTime = 0L
-
-    private var wakeLock: PowerManager.WakeLock? = null
-
-    @Inject
-    lateinit var userPreferencesRepository: UserPreferencesRepository
-    
-    @Inject
-    lateinit var audioEngine: AudioEngine
-
-    @Inject
-    lateinit var notificationHelper: NotificationHelper
-
-    @Inject
-    @MainDispatcher
-    lateinit var mainDispatcher: CoroutineDispatcher
-
-    @Inject
-    @IoDispatcher
-    lateinit var ioDispatcher: CoroutineDispatcher
-
-    private lateinit var serviceScope: CoroutineScope
-    private var disableHearingAidPriority = false
-    private var lastTranscriptModeEnabled: Boolean? = null
-    private var lastSelectedModelId: String? = null
-    private var lastUseSessionEffects: Boolean? = null
-    private var allowBackground = true
-    private var lastUseBuiltInMicOnly: Boolean? = null
-    private var lastResolvedInputDev: Int? = null
-    private var lastResolvedOutputDev: Int? = null
-    private var pinnedOutputIsBuiltIn = false
-
-    private val _hearingAidConnected = MutableStateFlow(false)
-    override val hearingAidConnected = _hearingAidConnected.asStateFlow()
+    private val _meter = MutableStateFlow(AudioMeter())
+    override val meter = _meter.asStateFlow()
 
     private val _currentOutput = MutableStateFlow(OutputRoute.NONE)
     override val currentOutput = _currentOutput.asStateFlow()
 
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+    private lateinit var serviceScope: CoroutineScope
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val engineLane by lazy { dispatchers.io.limitedParallelism(1) }
+    private var sessionJob: Job? = null // parent of the running session's loops
+
+    private val fullTranscript = StringBuilder() // main thread only
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    // Last applied state, to tell what changed. Read by the loops on IO threads.
+    @Volatile private var prefs = UserPreferences()
+    @Volatile private var devices = AudioDevices()   // read by the meter loop on IO
+    private var resolvedInput: Int? = null
+    private var resolvedOutput: Int? = null
+    private var outputMuted: Boolean? = null
+
+    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 HarkLog.i(TAG, "Audio focus lost, stopping streaming")
                 stopStreaming()
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
                 HarkLog.i(TAG, "Audio focus lost (duckable), continuing streaming")
-                // We could lower our output volume here if we were playing audio, 
-                // but since we are mainly recording/transcribing, we continue.
-            }
         }
     }
 
-    private var audioFocusRequest: AudioFocusRequest? = null
+    override fun onBind(intent: Intent?): IBinder = binder
 
-    private val audioDeviceCallback = object : AudioDeviceCallback() {
-        @RequiresPermission(allOf = [Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT])
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-            HarkLog.i(TAG, "Audio devices added")
-            updateOutputStatus()
-            if (_isStreaming.value && hasRequiredPermissions()) {
-                restartStreaming()
-            }
-        }
-
-        @RequiresPermission(allOf = [Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT])
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-            HarkLog.i(TAG, "Audio devices removed")
-            updateOutputStatus()
-
-            // The app is output-agnostic now: only stop if there is no usable output left
-            // at all. Otherwise follow the new routing by restarting the stream.
-            if (!_currentOutput.value.isConnected) {
-                HarkLog.i(TAG, "No usable output remaining, stopping streaming")
-                stopStreaming()
-            } else if (_isStreaming.value && hasRequiredPermissions()) {
-                restartStreaming()
-            }
-        }
-    }
-
-    private fun hasRequiredPermissions(): Boolean {
-        val hasRecordAudio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val hasBluetoothConnect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-        return hasRecordAudio && hasBluetoothConnect
-    }
-
-    inner class LocalBinder : Binder() {
-        fun getService(): AudioStreamingController = this@AudioStreamingService
-    }
-
-    override fun onBind(intent: Intent?): IBinder {
-        HarkLog.i(TAG, "onBind")
-        return binder
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Sticky so Android recreates the service if it's killed while streaming.
-        return START_STICKY
-    }
+    // Not sticky: a re-created service has no stream to resume, and Android 14+ does not let a
+    // microphone foreground service start from the background anyway.
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // When the app is swiped from recents: keep streaming if the user allowed
-        // background running, otherwise stop cleanly.
-        HarkLog.i(TAG, "onTaskRemoved (allowBackground=$allowBackground, streaming=${_isStreaming.value})")
-        if (!allowBackground || !_isStreaming.value) {
+        HarkLog.i(TAG, "onTaskRemoved (allowBackground=${prefs.allowBackground}, streaming=${_isStreaming.value})")
+        if (!prefs.allowBackground || !_isStreaming.value) {
             stopStreaming()
             stopSelf()
         }
@@ -183,101 +138,16 @@ class AudioStreamingService : Service(), AudioStreamingController {
     override fun onCreate() {
         super.onCreate()
         HarkLog.i(TAG, "onCreate")
-        serviceScope = CoroutineScope(mainDispatcher + SupervisorJob())
+        serviceScope = CoroutineScope(dispatchers.main + SupervisorJob())
+        wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Hark::AudioStreamingWakeLock")
 
-        userPreferencesRepository.userPreferencesFlow
-            .distinctUntilChanged()
-            .onEach { prefs ->
-                allowBackground = prefs.allowBackground
-
-                // Mic + output device routing. A specific picked device wins (if still connected);
-                // otherwise fall back to "phone mic only" (legacy toggle) or full auto. Putting the
-                // mic and the speaker on DIFFERENT devices is what prevents feedback howl.
-                val resolvedInput = when {
-                    prefs.inputDeviceId > 0 && audioEngine.isInputDeviceConnected(prefs.inputDeviceId) -> prefs.inputDeviceId
-                    prefs.useBuiltInMicOnly -> audioEngine.builtInMicId()
-                    else -> -1
-                }
-                val resolvedOutput = if (prefs.outputDeviceId > 0 &&
-                    audioEngine.isOutputDeviceConnected(prefs.outputDeviceId)) prefs.outputDeviceId else -1
-                audioEngine.setInputDeviceId(resolvedInput)
-                audioEngine.setOutputDeviceId(resolvedOutput)
-                pinnedOutputIsBuiltIn = audioEngine.isBuiltInOutput(resolvedOutput)
-                applyOutputSafety(_currentOutput.value)
-                val routingChanged = (lastResolvedInputDev != null && resolvedInput != lastResolvedInputDev) ||
-                    (lastResolvedOutputDev != null && resolvedOutput != lastResolvedOutputDev)
-                if (routingChanged && _isStreaming.value) {
-                    HarkLog.i(TAG, "Audio device routing changed (in=$resolvedInput out=$resolvedOutput), restarting stream")
-                    stopStreaming()
-                }
-                lastResolvedInputDev = resolvedInput
-                lastResolvedOutputDev = resolvedOutput
-                lastUseBuiltInMicOnly = prefs.useBuiltInMicOnly
-
-                // Slider 1.0 = FAR focus, 0.5 = neutral, 0.0 = NEAR focus.
-                // Engine focus convention: +1 = emphasise NEAR, -1 = emphasise FAR.
-                audioEngine.setProximityFocus((0.5f - prefs.proximityFocus) * 2f)
-
-                val newDisablePriority = prefs.disableHearingAidPriority
-                if (newDisablePriority != disableHearingAidPriority) {
-                    HarkLog.i(TAG, "Hearing aid priority preference changed: $newDisablePriority")
-                    disablePriorityChange(newDisablePriority)
-                }
-
-                val newTranscriptMode = prefs.transcriptModeEnabled
-                if (lastTranscriptModeEnabled != null && newTranscriptMode != lastTranscriptModeEnabled) {
-                    HarkLog.i(TAG, "Transcript mode changed: $newTranscriptMode, stopping stream")
-                    if (_isStreaming.value) {
-                        stopStreaming()
-                    }
-                }
-                lastTranscriptModeEnabled = newTranscriptMode
-
-                val newModelId = prefs.selectedModelId
-                if (lastSelectedModelId != null && newModelId != lastSelectedModelId) {
-                    HarkLog.i(TAG, "Model selection changed: $newModelId, stopping stream")
-                    if (_isStreaming.value) {
-                        stopStreaming()
-                    }
-                }
-                lastSelectedModelId = newModelId
-
-                // Boost + Extra loudness are both makeup gain in dB (LoudnessEnhancer was
-                // unreliable on the Oboe path, so loudness is done in our own DSP instead).
-                val gainDb = prefs.microphoneGain + prefs.extraLoudness * 6f
-                val gain = 10.0.pow(gainDb / 20.0).toFloat()
-                audioEngine.setMicrophoneGain(gain)
-                audioEngine.setInputGain(10.0.pow(prefs.micInputGain / 20.0).toFloat())
-                audioEngine.setEarBalance(prefs.earBalance)
-                audioEngine.setNoiseSuppressionLevel(prefs.noiseSuppressionLevel)
-                audioEngine.setDynamicsLevel(prefs.dynamicsLevel)
-                audioEngine.setOwnVoiceReduction(prefs.ownVoiceLevel)
-                audioEngine.setUseSessionEffects(false)
-                audioEngine.setTranscriptModeEnabled(prefs.transcriptModeEnabled)
-            }
-            .launchIn(serviceScope)
-            
-        audioEngine.events.receiveAsFlow()
-            .onEach { event ->
-                when(event) {
-                    is AudioEngineEvent.NoiseSuppressorAvailability -> {
-                        if (!event.isAvailable) {
-                            HarkLog.w(TAG, "Noise suppressor not available")
-                            audioEngine.sendError(getString(R.string.noise_suppression_not_available))
-                        }
-                    }
-                    is AudioEngineEvent.DynamicsProcessingAvailability -> {
-                        if (!event.isAvailable) {
-                            HarkLog.w(TAG, "Dynamics processing not available")
-                            audioEngine.sendError(getString(R.string.dynamics_processing_not_available))
-                        }
-                    }
-                }
-            }
+        combine(preferences.userPreferencesFlow, devicesRepo.devices) { p, d -> p to d }
+            .onEach { (p, d) -> onSettingsOrDevicesChanged(p, d) }
             .launchIn(serviceScope)
 
-        // Stop streaming if model library changes (download or delete)
-        whisperModelManager.modelStoreUpdateTrigger
+        // A model downloaded or deleted mid-session: the loaded model may be gone, so stop.
+        whisperModels.modelStoreUpdateTrigger.drop(1)
             .onEach {
                 if (_isStreaming.value) {
                     HarkLog.i(TAG, "Model library changed, stopping stream")
@@ -285,148 +155,168 @@ class AudioStreamingService : Service(), AudioStreamingController {
                 }
             }
             .launchIn(serviceScope)
-
-        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Hark::AudioStreamingWakeLock")
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
-        updateOutputStatus()
     }
 
-    private fun disablePriorityChange(newDisablePriority: Boolean) {
-        disableHearingAidPriority = newDisablePriority
-        if (_isStreaming.value) {
-            stopStreaming()
+    private fun onSettingsOrDevicesChanged(p: UserPreferences, d: AudioDevices) {
+        val old = prefs
+        val first = resolvedInput == null
+        val devicesChanged = d.inputs != devices.inputs || d.outputs != devices.outputs
+        prefs = p
+        devices = d
+
+        // Live DSP parameters: cheap atomics on the native side, so always re-apply.
+        val s = computeEngineSettings(p)
+        audioEngine.setMicrophoneGain(s.outputGain)
+        audioEngine.setInputGain(s.inputGain)
+        audioEngine.setEarBalance(s.earBalance)
+        audioEngine.setNoiseSuppressionLevel(s.noiseSuppression)
+        audioEngine.setDynamicsLevel(s.dynamics)
+        audioEngine.setOwnVoiceReduction(s.ownVoice)
+        audioEngine.setProximityFocus(s.proximityFocus)
+        audioEngine.setTranscriptModeEnabled(s.transcriptMode)
+
+        // Mic + output routing. A picked device wins while it is connected; otherwise the phone mic
+        // (default) or full auto. Mic and speaker on different devices is what prevents howl.
+        val input = when {
+            p.inputDeviceId > 0 && d.hasInput(p.inputDeviceId) -> p.inputDeviceId
+            p.useBuiltInMicOnly -> d.builtInMic()
+            else -> -1
         }
-        updateOutputStatus()
-    }
+        val output = if (p.outputDeviceId > 0 && d.hasOutput(p.outputDeviceId)) p.outputDeviceId else -1
+        audioEngine.setInputDeviceId(input)
+        audioEngine.setOutputDeviceId(output)
+        val routingChanged = !first && (input != resolvedInput || output != resolvedOutput)
+        resolvedInput = input
+        resolvedOutput = output
 
-    /**
-     * Classify the currently-active audio output (speaker / wired / USB / BT / hearing aid)
-     * and expose it plus a simple "is any output connected" flag. The app is output-agnostic:
-     * any output device is valid; the route just tells the UI how "live" it can be.
-     */
-    private fun updateOutputStatus() {
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val route = OutputRoute.fromConnectedTypes(devices.map { it.type })
-        HarkLog.i(TAG, "Active output route: ${route.label} (${route.latencyClass}, ${route.approxLatencyMs})")
-        _currentOutput.value = route
-        applyOutputSafety(route)
-        _hearingAidConnected.value = route.isConnected
-    }
-
-    /**
-     * The phone's own loudspeaker and earpiece sit in the same body as the microphone, so
-     * playing the amplified mic through them feeds back. On those routes the monitor is
-     * muted: capture, meters, captions and recording keep working, nothing is played.
-     */
-    private fun applyOutputSafety(route: OutputRoute) {
-        val unsafe = !route.isConnected || pinnedOutputIsBuiltIn ||
-            route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-            route.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-        audioEngine.setOutputMuted(unsafe)
-        if (unsafe && _isStreaming.value) {
-            audioEngine.sendError("No earphones connected: sound output is muted to prevent feedback.")
+        if (d.route != _currentOutput.value) {
+            HarkLog.i(TAG, "Active output route: ${d.route.label} (${d.route.latencyClass}, ${d.route.approxLatencyMs})")
+            _currentOutput.value = d.route
         }
-    }
+        applyOutputSafety()
 
-    @RequiresPermission(allOf = [Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT])
-    private fun restartStreaming() {
-        HarkLog.i(TAG, "Restarting streaming")
-        if (_isStreaming.value) {
-            stopStreaming()
-            startStreaming()
-        }
-    }
-
-    @RequiresPermission(allOf = [Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT])
-    @SuppressLint("ForegroundServiceType")
-    override fun startStreaming() {
-        if (_isStreaming.value) return
-
-        if (!requestAudioFocus()) {
-            HarkLog.w(TAG, "Could not acquire audio focus, aborting start")
-            return
-        }
-        
-        HarkLog.i(TAG, "Starting streaming")
-        _isStreaming.value = true
-        applyOutputSafety(_currentOutput.value)
-
-        // Make sure the system mic isn't muted, and stay in NORMAL mode (not a comms/call
-        // mode that would gate the uplink mic).
-        runCatching {
-            val am = getSystemService(AUDIO_SERVICE) as AudioManager
-            if (am.isMicrophoneMute) am.isMicrophoneMute = false
-            am.mode = AudioManager.MODE_NORMAL
-            // The media volume is the user's. It is never changed here: an earlier version
-            // lifted it to 80 % on start, which with the phone speaker as output produced a
-            // painful feedback burst.
-        }
-
-        serviceScope.launch {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID, 
-                        notificationHelper.createNotification(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notificationHelper.createNotification())
-                }
-                
-                wakeLock?.acquire()
-                withContext(ioDispatcher) {
-                    audioEngine.start()
-                    if (!audioEngine.isStreaming.value) {
-                        // The native engine refused to start: stop cleanly instead of
-                        // showing a running stream that plays nothing.
-                        withContext(mainDispatcher) { stopStreaming() }
-                        return@withContext
-                    }
-                    // Only run Whisper if transcription is enabled in Settings — otherwise
-                    // don't load the model or run the loop (and don't show "Whisper is running").
-                    val transcribe = userPreferencesRepository.userPreferencesFlow.first().showTranscription
-                    if (transcribe) {
-                        prepareWhisper()
-                        startTranscriptionLoop()
-                    }
-                    startLevelMonitoringLoop()
-                }
-            } catch (e: Exception) {
-                HarkLog.e(TAG, "Failed to start streaming", e)
+        if (first || !_isStreaming.value) return
+        when {
+            !d.route.isConnected && !p.transcriptModeEnabled -> {
+                HarkLog.i(TAG, "No usable output remaining, stopping streaming")
                 stopStreaming()
+            }
+            p.transcriptModeEnabled != old.transcriptModeEnabled ||
+                p.selectedModelId != old.selectedModelId ||
+                p.disableHearingAidPriority != old.disableHearingAidPriority -> {
+                HarkLog.i(TAG, "Session setting changed, stopping stream")
+                stopStreaming()
+            }
+            routingChanged || devicesChanged -> {
+                // Before: a routing change stopped the stream and the user had to press start again.
+                HarkLog.i(TAG, "Routing changed (in=$input out=$output), restarting stream")
+                restartStreaming()
             }
         }
     }
 
-    private suspend fun prepareWhisper() = withContext(ioDispatcher) {
-        val prefs = userPreferencesRepository.userPreferencesFlow.first()
-        val modelId = prefs.selectedModelId
-        val model = whisperModelManager.availableModels.find { it.id == modelId } ?: whisperModelManager.availableModels.first()
-        
-        val modelFile = File(filesDir, model.fileName)
-        
-        // It's a downloaded model
-        if (!whisperModelManager.isModelDownloaded(model)) {
-            HarkLog.i(TAG, "No model downloaded, skipping Whisper initialization.")
-            return@withContext
-        }
-        
-        if (!modelFile.exists()) {
-            HarkLog.e(TAG, "Whisper model file not found: ${modelFile.absolutePath}")
-            audioEngine.sendError(getString(R.string.error_model_file_corrupt))
-            return@withContext
-        }
+    /**
+     * The phone's own loudspeaker and earpiece sit in the same body as the microphone, so playing
+     * the amplified mic through them feeds back. On those routes the monitor is muted: capture,
+     * meters, captions and recording keep working, nothing is played.
+     */
+    private fun applyOutputSafety() {
+        val route = _currentOutput.value
+        val unsafe = !route.isConnected || devices.isBuiltInOutput(resolvedOutput ?: -1) ||
+            route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
+            route.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        if (unsafe == outputMuted) return
+        outputMuted = unsafe
+        audioEngine.setOutputMuted(unsafe)
+        // Said once when it happens. It used to repeat on every slider move while muted.
+        if (unsafe && _isStreaming.value && !prefs.transcriptModeEnabled) warnMuted()
+    }
 
-        HarkLog.i(TAG, "Initializing Whisper with model: ${modelFile.absolutePath}")
-        val success = audioEngine.initWhisper(modelFile.absolutePath)
-        if (!success) {
-            HarkLog.e(TAG, "Failed to initialize Whisper")
-            audioEngine.sendError(getString(R.string.error_whisper_init_failed))
+    private fun warnMuted() =
+        audioEngine.sendError("No earphones connected: sound output is muted to prevent feedback.")
+
+    private fun hasRecordPermission() =
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun restartStreaming() {
+        if (!_isStreaming.value) return
+        stopStreaming(keepTranscript = true)
+        startStreaming()
+    }
+
+    override fun startStreaming() {
+        if (_isStreaming.value) return
+        if (!hasRecordPermission()) {
+            HarkLog.w(TAG, "RECORD_AUDIO not granted, not starting")
+            return
         }
+        if (!requestAudioFocus()) {
+            HarkLog.w(TAG, "Could not acquire audio focus, aborting start")
+            return
+        }
+        HarkLog.i(TAG, "Starting streaming")
+        try {
+            val notification = notificationHelper.createNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) { // e.g. ForegroundServiceStartNotAllowedException
+            HarkLog.e(TAG, "startForeground refused", e)
+            abandonAudioFocus()
+            return
+        }
+        _isStreaming.value = true
+        runCatching {
+            // The system mic must not be muted, and NORMAL mode (a call mode gates the mic).
+            // The media volume is the user's and is never changed here.
+            if (audioManager.isMicrophoneMute) audioManager.isMicrophoneMute = false
+            audioManager.mode = AudioManager.MODE_NORMAL
+        }
+        wakeLock?.acquire(WAKE_LOCK_MAX_MS) // bounded; released on stop
+        if (outputMuted == true && !prefs.transcriptModeEnabled) warnMuted()
+
+        val session = SupervisorJob(serviceScope.coroutineContext[Job])
+        sessionJob = session
+        serviceScope.launch(engineLane + session) {
+            if (!audioEngine.start()) {
+                withContext(dispatchers.main) { stopStreaming() }
+                return@launch
+            }
+            launch(dispatchers.io) { meterLoop() }
+            if (prefs.showTranscription && prepareWhisper()) {
+                launch(dispatchers.io) { transcriptionLoop() }
+            }
+        }
+    }
+
+    override fun stopStreaming() = stopStreaming(keepTranscript = false)
+
+    private fun stopStreaming(keepTranscript: Boolean) {
+        if (!_isStreaming.value) return
+        HarkLog.i(TAG, "Stopping streaming")
+        _isStreaming.value = false
+        sessionJob?.cancel()
+        sessionJob = null
+        abandonAudioFocus()
+        if (!keepTranscript) saveAndClearTranscript()
+        _captionStatus.value = CaptionStatus.Off
+        _meter.value = AudioMeter()
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        // Queued behind any start on the same lane, so stop/start keep their order.
+        serviceScope.launch(engineLane) {
+            audioEngine.stop()
+            audioEngine.releaseWhisper() // waits for a transcription in progress (native mutex)
+        }
+    }
+
+    /** A session's transcript goes to History when the session ends, instead of being dropped. */
+    private fun saveAndClearTranscript() {
+        val text = fullTranscript.toString().trim()
+        clearTranscription()
+        if (text.isNotEmpty()) serviceScope.launch(dispatchers.io) { history.insert(text) }
     }
 
     override fun clearTranscription() {
@@ -435,230 +325,158 @@ class AudioStreamingService : Service(), AudioStreamingController {
         _activeSoundEvents.value = emptyList()
     }
 
-    private fun updateSoundEvents(transcription: String) {
-        val currentEvents = _activeSoundEvents.value.toMutableList()
-        val now = System.currentTimeMillis()
-        
-        // Remove events older than 3 seconds
-        currentEvents.removeAll { now - it.timestamp > 3000 }
-
-        val lowerText = transcription.lowercase()
-        val detectedLabels = mutableListOf<String>()
-
-        if (lowerText.contains("[music]") || lowerText.contains("♪")) detectedLabels.add("Music")
-        if (lowerText.contains("[laughing]") || lowerText.contains("(laughter)")) detectedLabels.add("Laughter")
-        if (lowerText.contains("[clapping]") || lowerText.contains("[applause]")) detectedLabels.add("Applause")
-        if (lowerText.contains("[doorbell]")) detectedLabels.add("Doorbell")
-        if (lowerText.contains("[dog barking]")) detectedLabels.add("Dog Bark")
-        if (lowerText.contains("[siren]")) detectedLabels.add("Siren")
-
-        detectedLabels.forEach { label ->
-            if (currentEvents.none { it.label == label }) {
-                currentEvents.add(com.thivyanstudios.hark.ui.SoundEvent(label, now))
-            } else {
-                // Update timestamp for existing event to keep it alive
-                val index = currentEvents.indexOfFirst { it.label == label }
-                currentEvents[index] = currentEvents[index].copy(timestamp = now)
-            }
+    private fun prepareWhisper(): Boolean {
+        val model = whisperModels.availableModels.find { it.id == prefs.selectedModelId }
+            ?: whisperModels.availableModels.first()
+        if (!whisperModels.isModelDownloaded(model)) {
+            HarkLog.i(TAG, "No model downloaded, skipping Whisper initialization.")
+            _captionStatus.value = CaptionStatus.Missing
+            return false
         }
-
-        _activeSoundEvents.value = currentEvents
+        _captionStatus.value = CaptionStatus.Loading
+        val file = whisperModels.modelFile(model)
+        if (!file.exists()) {
+            HarkLog.e(TAG, "Whisper model file not found: ${file.absolutePath}")
+            audioEngine.sendError(getString(R.string.error_model_file_corrupt))
+            _captionStatus.value = CaptionStatus.Failed
+            return false
+        }
+        HarkLog.i(TAG, "Initializing Whisper with model: ${file.name}")
+        val ok = audioEngine.initWhisper(file.absolutePath)
+        _captionStatus.value = if (ok) CaptionStatus.Ready else CaptionStatus.Failed
+        if (!ok) {
+            HarkLog.e(TAG, "Failed to initialize Whisper")
+            audioEngine.sendError(getString(R.string.error_whisper_init_failed))
+        }
+        return ok
     }
 
-    private fun startLevelMonitoringLoop() {
-        serviceScope.launch(ioDispatcher) {
-            while (_isStreaming.value) {
-                _audioLevel.value = audioEngine.getTranscriptionLevel()
-                _soundHue.value = audioEngine.getSoundHue()
-                kotlinx.coroutines.delay(50) // 20fps for UI smoothness
-            }
+    private suspend fun meterLoop() {
+        var approvedRoute: Int? = null
+        while (currentCoroutineContext().isActive) {
+            approvedRoute = checkRealRoute(approvedRoute)
+            _meter.value = AudioMeter(audioEngine.getTranscriptionLevel(), audioEngine.getSoundHue())
+            delay(50) // 20 fps
         }
     }
 
-    private fun startTranscriptionLoop() {
-        serviceScope.launch(ioDispatcher) {
-            // Get current preferences
-            var threads = 4
-            var language = "en"
-            var translate = false
-            var silenceThreshold = 0.005f
-
-            // Subscribe to preference changes
-            launch {
-                userPreferencesRepository.userPreferencesFlow.collect { prefs ->
-                    threads = prefs.whisperThreads
-                    language = prefs.whisperLanguage
-                    translate = prefs.whisperTranslate
-                    silenceThreshold = prefs.silenceThreshold
-                }
-            }
-
-            // Increased buffer to 15 seconds to handle potential processing delays
-            val maxBufferSize = 16000 * 15 
-            val audioBuffer = FloatArray(maxBufferSize)
-            var accumulatedSamples = 0
-            
-            fullTranscript.setLength(0)
-            
-            while (_isStreaming.value) {
-                // 1. Read available data from the native FIFO
-                val spaceRemaining = maxBufferSize - accumulatedSamples
-                if (spaceRemaining > 0) {
-                    val read = audioEngine.readTranscriptionData(audioBuffer, accumulatedSamples, spaceRemaining)
-                    if (read > 0) {
-                        accumulatedSamples += read
-                    }
-                }
-                
-                // 2. Decide if we should transcribe
-                if (accumulatedSamples >= 16000) { 
-                    val currentLevel = _audioLevel.value
-                    
-                    // If it's too quiet, we treat the audio as a "buffer" but don't transcribe yet.
-                    // This prevents hallucinated text during silence.
-                    if (currentLevel < silenceThreshold) {
-                        // If we've been quiet for a while (e.g. 3 seconds of accumulated quiet audio),
-                        // we start discarding the oldest parts of the buffer to keep context fresh
-                        // but not too old.
-                        if (accumulatedSamples > 48000) {
-                             val keepSamples = 16000 // Keep last 1 second
-                             System.arraycopy(audioBuffer, accumulatedSamples - keepSamples, audioBuffer, 0, keepSamples)
-                             accumulatedSamples = keepSamples
-                        }
-                        kotlinx.coroutines.delay(500)
-                        continue
-                    }
-
-                    val startTime = System.currentTimeMillis()
-                    val audioToProcess = audioBuffer.copyOfRange(0, accumulatedSamples)
-                    
-                    val result = audioEngine.transcribe(
-                        audioData = audioToProcess,
-                        threads = threads,
-                        language = language,
-                        translate = translate
-                    )
-                    val duration = System.currentTimeMillis() - startTime
-                    
-                    // Basic sound event detection based on Whisper results
-                    updateSoundEvents(result)
-
-                    val isSilence = result.contains("[SILENCE]") || result.contains("[EMPTY]")
-                    val isNoResult = result.contains("[NO_RESULT]")
-                    val isError = result.startsWith("ERROR")
-                    
-                    if (!isError && !isSilence && !isNoResult && result.isNotBlank()) {
-                        val cleanedResult = result.trim()
-                        if (cleanedResult.isNotEmpty()) {
-                            if (fullTranscript.isNotEmpty()) {
-                                fullTranscript.append(" ")
-                            }
-                            fullTranscript.append(cleanedResult)
-                            _transcription.value = fullTranscript.toString()
-                            lastTranscriptionTime = System.currentTimeMillis()
-                        }
-                        // On success, we consume all audio used
-                        accumulatedSamples = 0
-                    } else if (isSilence || isNoResult) {
-                        // If it's silent/empty, we don't want the buffer to grow indefinitely.
-                        if (accumulatedSamples >= 40000) {
-                            val keepSamples = 8000 // 500ms
-                            System.arraycopy(audioBuffer, accumulatedSamples - keepSamples, audioBuffer, 0, keepSamples)
-                            accumulatedSamples = keepSamples
-                        }
-                    } else if (accumulatedSamples >= maxBufferSize - 16000) {
-                        val discardSize = maxBufferSize / 2
-                        System.arraycopy(audioBuffer, discardSize, audioBuffer, 0, maxBufferSize - discardSize)
-                        accumulatedSamples = maxBufferSize - discardSize
-                        HarkLog.w(TAG, "Transcription buffer overflow, discarding old data.")
-                    }
-                    
-                    val loopDelay = if (duration > 1000) 100L else 300L
-                    kotlinx.coroutines.delay(loopDelay)
-                } else {
-                    kotlinx.coroutines.delay(200)
-                }
-            }
+    /**
+     * Second lock on the speaker, at the audio callback. The native engine plays only to the one
+     * device approved here. When Android moves the stream on its own (a headset drops and sound
+     * goes to the loudspeaker), the callback is already silent; this check, within 50 ms, then
+     * approves the new device only if it is not the phone's own speaker or earpiece.
+     * Returns the route id this decision was made for (null = decide again next tick).
+     */
+    private fun checkRealRoute(last: Int?): Int? {
+        val routed = audioEngine.routedOutput()
+        if (routed == last) return last
+        if (routed == AudioEngine.ROUTE_UNKNOWN) return routed   // OpenSL ES: the Kotlin mute rule alone applies
+        val d = devices
+        if (routed > 0 && !d.hasOutput(routed)) {
+            audioEngine.approveOutput(0)   // a device the list has not caught up with yet: silent, retry
+            return null
         }
+        val safe = routed > 0 && !d.isBuiltInOutput(routed)
+        audioEngine.approveOutput(if (safe) routed else 0)
+        HarkLog.i(TAG, "Real output route: device $routed -> ${if (safe) "approved" else "silent (phone speaker/earpiece or mirrored)"}")
+        return routed
     }
 
-    override fun stopStreaming() {
-        if (!_isStreaming.value) return
-        
-        HarkLog.i(TAG, "Stopping streaming")
-        _isStreaming.value = false
-        abandonAudioFocus()
-        
-        fullTranscript.setLength(0)
-        _transcription.value = ""
-        _audioLevel.value = 0f
+    private suspend fun transcriptionLoop() {
+        val maxBufferSize = SAMPLE_RATE * 15 // 15 s, room for slow transcriptions
+        val audioBuffer = FloatArray(maxBufferSize)
+        var accumulated = 0
 
-        if (wakeLock?.isHeld == true) {
-            wakeLock?.release()
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
-
-        serviceScope.launch {
-            withContext(ioDispatcher) {
-                audioEngine.stop()
-                audioEngine.releaseWhisper()
+        while (currentCoroutineContext().isActive) {
+            val space = maxBufferSize - accumulated
+            if (space > 0) {
+                val read = audioEngine.readTranscriptionData(audioBuffer, accumulated, space)
+                if (read > 0) accumulated += read
             }
+            if (accumulated < SAMPLE_RATE) { delay(200); continue }
+
+            // Too quiet: don't transcribe (Whisper invents text in silence); keep only recent audio.
+            if (_meter.value.level < prefs.silenceThreshold) {
+                if (accumulated > SAMPLE_RATE * 3) {
+                    System.arraycopy(audioBuffer, accumulated - SAMPLE_RATE, audioBuffer, 0, SAMPLE_RATE)
+                    accumulated = SAMPLE_RATE
+                }
+                delay(500)
+                continue
+            }
+
+            val p = prefs
+            val started = System.currentTimeMillis()
+            val result = audioEngine.transcribe(
+                audioData = audioBuffer.copyOfRange(0, accumulated),
+                threads = p.whisperThreads,
+                language = p.whisperLanguage,
+                translate = p.whisperTranslate,
+            )
+            val took = System.currentTimeMillis() - started
+            if (!currentCoroutineContext().isActive) break
+
+            val isSilence = "[SILENCE]" in result || "[EMPTY]" in result || "[NO_RESULT]" in result
+            val isError = result.startsWith("ERROR")
+            withContext(dispatchers.main) {
+                _activeSoundEvents.value =
+                    detectSoundEvents(_activeSoundEvents.value, result, System.currentTimeMillis())
+                if (!isError && !isSilence && result.isNotBlank()) {
+                    if (fullTranscript.isNotEmpty()) fullTranscript.append(' ')
+                    fullTranscript.append(result.trim())
+                    _transcription.value = fullTranscript.toString()
+                }
+            }
+            when {
+                !isError && !isSilence && result.isNotBlank() -> accumulated = 0
+                isSilence -> if (accumulated >= 40_000) {
+                    val keep = SAMPLE_RATE / 2
+                    System.arraycopy(audioBuffer, accumulated - keep, audioBuffer, 0, keep)
+                    accumulated = keep
+                }
+                accumulated >= maxBufferSize - SAMPLE_RATE -> {
+                    val discard = maxBufferSize / 2
+                    System.arraycopy(audioBuffer, discard, audioBuffer, 0, maxBufferSize - discard)
+                    accumulated = maxBufferSize - discard
+                    HarkLog.w(TAG, "Transcription buffer overflow, discarding old data.")
+                }
+            }
+            delay(if (took > 1000) 100L else 300L)
         }
     }
 
     private fun requestAudioFocus(): Boolean {
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            
-            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                .setAudioAttributes(attributes)
-                .setAcceptsDelayedFocusGain(false)
-                .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                .build()
-            
-            audioManager.requestAudioFocus(audioFocusRequest!!)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                audioFocusChangeListener,
-                AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
             )
-        }
-        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            .setAcceptsDelayedFocusGain(false)
+            .setOnAudioFocusChangeListener(audioFocusChangeListener)
+            .build()
+        audioFocusRequest = request
+        return audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private fun abandonAudioFocus() {
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(audioFocusChangeListener)
-        }
+        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        audioFocusRequest = null
     }
 
     override fun onDestroy() {
         HarkLog.i(TAG, "onDestroy")
         stopStreaming()
-        serviceScope.cancel()
-        val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+        // The queued engine stop runs first on the lane, then the scope goes.
+        serviceScope.launch(engineLane) { serviceScope.cancel() }
         super.onDestroy()
     }
 
-    companion object {
-        private const val TAG = "AudioStreamingService"
-        private const val NOTIFICATION_ID = 1
+    private companion object {
+        const val TAG = "AudioStreamingService"
+        const val NOTIFICATION_ID = 1
+        const val SAMPLE_RATE = 16_000 // Whisper's input rate
+        const val WAKE_LOCK_MAX_MS = 12 * 60 * 60 * 1000L
     }
 }

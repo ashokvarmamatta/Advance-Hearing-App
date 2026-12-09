@@ -9,14 +9,8 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.thivyanstudios.hark.MainActivity
 import com.thivyanstudios.hark.R
-import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
-class NotificationHelper @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+class NotificationHelper(private val context: Context) {
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val channelId = "hark_channel"
 

@@ -2,7 +2,8 @@
 <resources>
     <style name="Theme.Hark.Starting" parent="Theme.SplashScreen">
         <!-- Use the inset drawable to prevent clipping -->
-        <item name="windowSplashScreenAnimatedIcon">@drawable/logo</item>
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_normal_foreground</item>
 
         <!-- Required for animated icons. -->
         <item name="windowSplashScreenAnimationDuration">200</item>

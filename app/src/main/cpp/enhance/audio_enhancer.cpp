@@ -1,4 +1,6 @@
 #include "audio_enhancer.h"
+#include <semaphore.h>
+#include <ctime>
 
 #include <android/log.h>
 #include <algorithm>
@@ -21,11 +23,6 @@
 namespace hark {
 
 namespace {
-
-void sleepMicros(long micros) {
-    timespec ts{0, micros * 1000L};
-    nanosleep(&ts, nullptr);
-}
 
 // Best effort: keep the denoiser worker on the fastest cores. The audio callback thread
 // tends to sit on slow cores at a low clock, which is where this model took 87 % of real
@@ -98,9 +95,27 @@ struct AudioEnhancer::Impl {
     std::atomic<float> vad{1.0f};
     std::atomic<bool> run{false};
     std::thread worker;
+    // Wakes the worker when the audio thread completes a 480-sample frame (~100 posts/s).
+    // sem_post is lock-free and safe on the audio thread; it replaced a 500 us polling sleep
+    // that woke the worker ~2000 times a second whether or not there was work.
+    sem_t wake{};
+
+    Impl() { sem_init(&wake, 0, 0); }
+    ~Impl() { sem_destroy(&wake); }
 
     void stopWorker() {
-        if (run.exchange(false) && worker.joinable()) worker.join();
+        if (run.exchange(false)) {
+            sem_post(&wake);
+            if (worker.joinable()) worker.join();
+        }
+    }
+
+    void waitForWork() {
+        timespec ts{};
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_nsec += 50 * 1000000L;   // safety net only; normally woken by the audio thread
+        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec += 1; ts.tv_nsec -= 1000000000L; }
+        sem_timedwait(&wake, &ts);
     }
 
     void workerLoop() {
@@ -123,7 +138,7 @@ struct AudioEnhancer::Impl {
                 consumed += F;
                 produced.store(consumed, std::memory_order_release);
             } else {
-                sleepMicros(500);
+                waitForWork();
             }
         }
     }
@@ -283,6 +298,7 @@ void AudioEnhancer::process(const float* in, float* dry, float* wet, int32_t num
                 }
             }
             if (missed) s.misses.fetch_add(missed, std::memory_order_relaxed);
+            if (s.pos / Impl::F != (s.pos - numFrames) / Impl::F) sem_post(&s.wake);   // a frame is ready
             mSpeechProb = s.vad.load(std::memory_order_acquire);
             return;
         }

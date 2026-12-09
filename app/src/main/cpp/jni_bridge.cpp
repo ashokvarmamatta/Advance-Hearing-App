@@ -1,5 +1,6 @@
 #include <jni.h>
 #include "hark_audio_engine.h"
+#include <vector>
 
 extern "C"
 JNIEXPORT jlong JNICALL
@@ -159,6 +160,20 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetOutputMuted(JNIEnv *env,
 }
 
 extern "C"
+JNIEXPORT jint JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeRoutedOutput(JNIEnv *, jobject, jlong handle) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    return engine ? engine->routedOutput() : RouteWatch::kRouteUnknown;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeApproveOutput(JNIEnv *, jobject, jlong handle, jint deviceId) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (engine) engine->approveOutput(deviceId);
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetOwnVoiceReduction(JNIEnv *env, jobject thiz, jlong handle, jfloat amount) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
@@ -191,11 +206,12 @@ JNIEXPORT jboolean JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeStartRecording(JNIEnv *env, jobject thiz, jlong handle, jstring micPath, jstring outPath, jint rate) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
     if (!engine) return JNI_FALSE;
+    if (!micPath || !outPath) return JNI_FALSE;
     const char *mic = env->GetStringUTFChars(micPath, nullptr);
     const char *out = env->GetStringUTFChars(outPath, nullptr);
-    bool ok = engine->startRecording(mic, out, rate);
-    env->ReleaseStringUTFChars(micPath, mic);
-    env->ReleaseStringUTFChars(outPath, out);
+    bool ok = mic && out && engine->startRecording(mic, out, rate);
+    if (mic) env->ReleaseStringUTFChars(micPath, mic);
+    if (out) env->ReleaseStringUTFChars(outPath, out);
     return (jboolean) ok;
 }
 
@@ -212,19 +228,18 @@ extern "C"
 JNIEXPORT jint JNICALL
 Java_com_thivyanstudios_hark_audio_AudioEngine_nativeReadTranscriptionData(JNIEnv *env, jobject thiz, jlong handle, jfloatArray target, jint offset, jint num_frames) {
     auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
-    if (engine) {
-        jsize arrayLen = env->GetArrayLength(target);
-        if (offset + num_frames > arrayLen) {
-            num_frames = arrayLen - offset;
-        }
-        if (num_frames <= 0) return 0;
-
-        float *buffer = env->GetFloatArrayElements(target, nullptr);
-        int32_t framesRead = engine->readTranscriptionData(buffer + offset, num_frames);
-        env->ReleaseFloatArrayElements(target, buffer, 0);
-        return (jint) framesRead;
-    }
-    return 0;
+    if (!engine || !target) return 0;
+    const jsize arrayLen = env->GetArrayLength(target);
+    if (offset < 0 || offset >= arrayLen || num_frames <= 0) return 0;   // never write outside the array
+    if (num_frames > arrayLen - offset) num_frames = arrayLen - offset;
+    // Read into a scratch buffer and copy only the frames read. The old code pinned/copied
+    // the WHOLE Java array in and out on every call (up to 30 s of audio, ~10 times a second).
+    // Only Kotlin's single transcription reader calls this, so a thread_local buffer is safe.
+    thread_local std::vector<float> scratch;
+    if (static_cast<jint>(scratch.size()) < num_frames) scratch.resize(static_cast<size_t>(num_frames));
+    const int32_t framesRead = engine->readTranscriptionData(scratch.data(), num_frames);
+    if (framesRead > 0) env->SetFloatArrayRegion(target, offset, framesRead, scratch.data());
+    return (jint) framesRead;
 }
 
 extern "C"
@@ -245,4 +260,16 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeGetSoundHue(JNIEnv *env, jo
         return engine->getSoundHue();
     }
     return 0.0f;
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeGetDiagnostics(JNIEnv *env, jobject thiz, jlong handle, jfloatArray out) {
+    auto *engine = reinterpret_cast<HarkAudioEngine *>(handle);
+    if (!engine || !out) return 0;
+    float d[HarkAudioEngine::kDiagCount];
+    const jsize len = env->GetArrayLength(out);
+    const int32_t n = engine->getDiagnostics(d, std::min<int32_t>(len, HarkAudioEngine::kDiagCount));
+    if (n > 0) env->SetFloatArrayRegion(out, 0, n, d);
+    return n;
 }
