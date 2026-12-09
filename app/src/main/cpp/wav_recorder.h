@@ -5,8 +5,7 @@
 #include <thread>
 #include <chrono>
 #include <cstdio>
-#include <fcntl.h>
-#include <unistd.h>
+#include "wav_file.h"
 #include <cstdint>
 #include <cmath>
 #include <vector>
@@ -22,12 +21,8 @@ public:
 
     bool start(const char *path, uint32_t rate) {
         if (running_.load()) return false;
-        // Private (0600) and never through a symlink planted at the path (O_NOFOLLOW): a
-        // recording of the room is personal data.
-        const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
-        if (fd < 0) return false;
-        file_ = fdopen(fd, "wb");
-        if (!file_) { close(fd); return false; }
+        file_ = openPrivateWavAt(AT_FDCWD, path);
+        if (!file_) return false;
         rate_ = rate;
         dataBytes_ = 0;
         wr_.store(0, std::memory_order_relaxed);
