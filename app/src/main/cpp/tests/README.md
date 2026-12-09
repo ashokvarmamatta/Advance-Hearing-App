@@ -42,6 +42,8 @@ adb shell rm -rf /data/local/tmp/harkdsp
 Arguments: input, output prefix, noise suppression 0..1, dynamics 0..1, boost in dB, block
 size in frames. (In Git Bash prefix adb commands with `MSYS_NO_PATHCONV=1`.)
 
+Run the harness from the directory containing the test files. It accepts regular WAV files under that directory and writes owner-only output there.
+
 ## Measure
 ```
 python dsp_check.py check <dir>
