@@ -3157,7 +3157,7 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
             }
             // handle n_fft remainder
             for (; k < n_fft; k++) {
-                sum += fft_out[k] * filter[k];
+                sum += static_cast<double>(fft_out[k]) * filter[k];
             }
             sum = log10(std::max(sum, 1e-10));
             mel.data[static_cast<size_t>(j) * mel.n_len + i] = sum;
