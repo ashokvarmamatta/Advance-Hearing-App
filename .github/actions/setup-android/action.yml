@@ -12,8 +12,13 @@ runs:
       run: |
         set -euo pipefail
         NDK=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)
-        PKGS=("platforms;android-37.2" "ndk;${NDK}")
-        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=1 "${PKGS[@]}" >/dev/null
+        (set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true)
+        PLAT="platforms;android-37.2"
+        if ! "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list --channel=1 2>/dev/null | grep -q "^[[:space:]]*${PLAT}[[:space:]]"; then
+          PLAT=$("$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list --channel=1 2>/dev/null | awk '/platforms;android-37/{print $1; exit}')
+        fi
+        PKGS=("${PLAT}" "ndk;${NDK}")
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=1 "${PKGS[@]}" >/dev/null
         for p in "${PKGS[@]}"; do
           test -f "$ANDROID_HOME/${p//;//}/source.properties" || { echo "missing SDK package: $p"; exit 1; }
         done

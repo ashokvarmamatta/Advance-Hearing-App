@@ -3150,14 +3150,14 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
             int k = 0;
             for (k = 0; k < n_fft - 3; k += 4) {
                 sum +=
-                        fft_out[k + 0] * filter[k + 0] +
-                        fft_out[k + 1] * filter[k + 1] +
-                        fft_out[k + 2] * filter[k + 2] +
-                        fft_out[k + 3] * filter[k + 3];
+                        static_cast<double>(fft_out[k + 0]) * filter[k + 0] +
+                        static_cast<double>(fft_out[k + 1]) * filter[k + 1] +
+                        static_cast<double>(fft_out[k + 2]) * filter[k + 2] +
+                        static_cast<double>(fft_out[k + 3]) * filter[k + 3];
             }
             // handle n_fft remainder
             for (; k < n_fft; k++) {
-                sum += fft_out[k] * filter[k];
+                sum += static_cast<double>(fft_out[k]) * filter[k];
             }
             sum = log10(std::max(sum, 1e-10));
             mel.data[static_cast<size_t>(j) * mel.n_len + i] = sum;
