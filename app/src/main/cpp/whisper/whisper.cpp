@@ -1,4 +1,5 @@
 #include "whisper.h"
+#include "float-buffer.h"
 #include "whisper-arch.h"
 
 #include "ggml.h"
@@ -27,6 +28,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <new>
 #include <random>
 #include <regex>
 #include <set>
@@ -1580,7 +1582,10 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
         read_safe(loader, filters.n_mel);
         read_safe(loader, filters.n_fft);
 
-        filters.data.resize(filters.n_mel * filters.n_fft);
+        if (filters.n_mel != model.hparams.n_mels || filters.n_fft != 1 + (WHISPER_N_FFT / 2) ||
+                !resize_float_buffer(filters.data, filters.n_mel, filters.n_fft)) {
+            return false;
+        }
         loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
         BYTESWAP_FILTERS(filters);
     }
@@ -2041,8 +2046,8 @@ static struct ggml_cgraph * whisper_build_graph_encoder(
     const auto & model   = wctx.model;
     const auto & hparams = model.hparams;
 
-    const int n_ctx   = wstate.exp_n_audio_ctx > 0 ? wstate.exp_n_audio_ctx : hparams.n_audio_ctx;
-    const int n_state = hparams.n_audio_state;
+    const int64_t n_ctx   = wstate.exp_n_audio_ctx > 0 ? wstate.exp_n_audio_ctx : hparams.n_audio_ctx;
+    const int64_t n_state = hparams.n_audio_state;
     const int n_head  = hparams.n_audio_head;
     const int n_layer = hparams.n_audio_layer;
 
@@ -2275,13 +2280,13 @@ static struct ggml_cgraph * whisper_build_graph_cross(
     const auto & model   = wctx.model;
     const auto & hparams = model.hparams;
 
-    const int n_ctx   = wstate.exp_n_audio_ctx > 0 ? wstate.exp_n_audio_ctx : hparams.n_audio_ctx;
-    const int n_state = hparams.n_audio_state;
+    const int64_t n_ctx   = wstate.exp_n_audio_ctx > 0 ? wstate.exp_n_audio_ctx : hparams.n_audio_ctx;
+    const int64_t n_state = hparams.n_audio_state;
     const int n_head  = hparams.n_audio_head;
 
     const int n_state_head = n_state/n_head;
 
-    const int n_ctx_pad = GGML_PAD(n_ctx, 256);
+    const int64_t n_ctx_pad = GGML_PAD(n_ctx, 256);
 
     struct ggml_init_params params = {
         /*.mem_size   =*/ wstate.sched_cross.meta.size(),
@@ -2468,8 +2473,8 @@ static struct ggml_cgraph * whisper_build_graph_decoder(
 
     WHISPER_ASSERT(!!kv_self.buffer);
 
-    const int n_ctx   = kv_self.size;
-    const int n_state = hparams.n_text_state;
+    const int64_t n_ctx   = kv_self.size;
+    const int64_t n_state = hparams.n_text_state;
     const int n_head  = hparams.n_text_head;
     const int n_layer = hparams.n_text_layer;
 
@@ -2946,12 +2951,13 @@ static bool whisper_decode_internal(
         }
     }
 
-    logits_out.resize(n_tokens*n_vocab);
+    if (!resize_float_buffer(logits_out, n_tokens, n_vocab)) return false;
     for (int i = 0; i < n_tokens; i++) {
         if (batch.logits[i] == 0) {
             continue;
         }
-        ggml_backend_tensor_get(logits, logits_out.data() + (n_vocab*i), sizeof(float)*(n_vocab*i), sizeof(float)*n_vocab);
+        const size_t offset = static_cast<size_t>(i) * n_vocab;
+        ggml_backend_tensor_get(logits, logits_out.data() + offset, offset * sizeof(float), n_vocab * sizeof(float));
     }
 
     if (batch.n_tokens > 1) {
@@ -3138,22 +3144,23 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
 
         // mel spectrogram
         for (int j = 0; j < mel.n_mel; j++) {
+            const float * filter = filters.data.data() + static_cast<size_t>(j) * n_fft;
             double sum = 0.0;
             // unroll loop (suggested by GH user @lunixbochs)
             int k = 0;
             for (k = 0; k < n_fft - 3; k += 4) {
                 sum +=
-                        fft_out[k + 0] * filters.data[j * n_fft + k + 0] +
-                        fft_out[k + 1] * filters.data[j * n_fft + k + 1] +
-                        fft_out[k + 2] * filters.data[j * n_fft + k + 2] +
-                        fft_out[k + 3] * filters.data[j * n_fft + k + 3];
+                        static_cast<double>(fft_out[k + 0]) * filter[k + 0] +
+                        static_cast<double>(fft_out[k + 1]) * filter[k + 1] +
+                        static_cast<double>(fft_out[k + 2]) * filter[k + 2] +
+                        static_cast<double>(fft_out[k + 3]) * filter[k + 3];
             }
             // handle n_fft remainder
             for (; k < n_fft; k++) {
-                sum += fft_out[k] * filters.data[j * n_fft + k];
+                sum += static_cast<double>(fft_out[k]) * filter[k];
             }
             sum = log10(std::max(sum, 1e-10));
-            mel.data[j * mel.n_len + i] = sum;
+            mel.data[static_cast<size_t>(j) * mel.n_len + i] = sum;
         }
     }
 
@@ -3161,7 +3168,7 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
     double sum = log10(1e-10);
     for (; i < mel.n_len; i += n_threads) {
         for (int j = 0; j < mel.n_mel; j++) {
-            mel.data[j * mel.n_len + i] = sum;
+            mel.data[static_cast<size_t>(j) * mel.n_len + i] = sum;
         }
     }
 }
@@ -3206,7 +3213,9 @@ static bool log_mel_spectrogram(
     mel.n_len     = (samples_padded.size() - frame_size) / frame_step;
     // Calculate semi-padded sample length to ensure compatibility
     mel.n_len_org = 1 + (n_samples + stage_2_pad - frame_size) / frame_step;
-    mel.data.resize(mel.n_mel * mel.n_len);
+    if (!resize_float_buffer(mel.data, mel.n_len, mel.n_mel)) {
+        return false;
+    }
 
     {
         std::vector<std::thread> workers(n_threads - 1);
@@ -3227,20 +3236,20 @@ static bool log_mel_spectrogram(
 
     // clamping and normalization
     double mmax = -1e20;
-    for (int i = 0; i < mel.n_mel*mel.n_len; i++) {
-        if (mel.data[i] > mmax) {
-            mmax = mel.data[i];
+    for (const float value : mel.data) {
+        if (value > mmax) {
+            mmax = value;
         }
     }
 
     mmax -= 8.0;
 
-    for (int i = 0; i < mel.n_mel*mel.n_len; i++) {
-        if (mel.data[i] < mmax) {
-            mel.data[i] = mmax;
+    for (float & value : mel.data) {
+        if (value < mmax) {
+            value = mmax;
         }
 
-        mel.data[i] = (mel.data[i] + 4.0)/4.0;
+        value = (value + 4.0)/4.0;
     }
 
     wstate.t_mel_us += ggml_time_us() - t_start_us;
@@ -3455,7 +3464,10 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
     }
 #endif
 
-    state->logits.reserve(ctx->vocab.n_vocab * ctx->model.hparams.n_text_ctx);
+    if (!reserve_float_buffer(state->logits, ctx->model.hparams.n_text_ctx, ctx->vocab.n_vocab)) {
+        whisper_free_state(state);
+        return nullptr;
+    }
 
     state->batch = whisper_batch_init(ctx->model.hparams.n_text_ctx, WHISPER_MAX_DECODERS);
 
@@ -3896,12 +3908,15 @@ int whisper_set_mel_with_state(
         return -1;
     }
 
+    if ((n_len > 0 && data == nullptr) || !resize_float_buffer(state->mel.data, n_len, n_mel)) {
+        return -1;
+    }
+    if (!state->mel.data.empty()) {
+        memcpy(state->mel.data.data(), data, state->mel.data.size() * sizeof(float));
+    }
     state->mel.n_len     = n_len;
     state->mel.n_len_org = n_len;
     state->mel.n_mel     = n_mel;
-
-    state->mel.data.resize(n_len*n_mel);
-    memcpy(state->mel.data.data(), data, n_len*n_mel*sizeof(float));
 
     return 0;
 }
@@ -5410,7 +5425,7 @@ struct whisper_vad_segments * whisper_vad_segments_from_probs(
                         __func__, i, segments[i].start/100.0, segments[i].end/100.0, (segments[i].end - segments[i].start)/100.0);
     }
 
-    whisper_vad_segments * vad_segments = new whisper_vad_segments;
+    whisper_vad_segments * vad_segments = new (std::nothrow) whisper_vad_segments;
     if (vad_segments == NULL) {
         WHISPER_LOG_ERROR("%s: failed to allocate memory for whisper_vad_segments\n", __func__);
         return nullptr;

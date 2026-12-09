@@ -2,10 +2,18 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project("hark")
 
-# Required for Android 16KB page size compatibility
-set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384")
+# Required for Android 16KB page size compatibility.
+# Size: drop unreferenced functions/data (--gc-sections), fold identical code (--icf), and keep
+# static-library symbols (Oboe, libc++) out of the dynamic table.
+set(CMAKE_SHARED_LINKER_FLAGS
+    "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--icf=all -Wl,--exclude-libs,ALL")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffunction-sections -fdata-sections")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -ffunction-sections -fdata-sections")
 
-find_package(oboe REQUIRED CONFIG)
+# Oboe, vendored and linked STATICALLY (third_party/oboe, 1.10.0). With ANDROID_STL=c++_static
+# this removes liboboe.so and the 1.4 MB libc++_shared.so from the APK; libhark.so is the only
+# native library that uses the C++ standard library, so a static STL is safe.
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/third_party/oboe ${CMAKE_CURRENT_BINARY_DIR}/oboe-bin)
 
 # Set C++ standard
 set(CMAKE_CXX_STANDARD 17)
@@ -92,7 +100,13 @@ add_library(hark SHARED
 )
 
 # RNNoise is vendored and active. (WebRTC APM still optional — see VENDORING.md.)
-target_compile_definitions(hark PRIVATE HARK_USE_RNNOISE)
+# DISABLE_DEBUG_FLOAT: RNNoise's own default build. Without it every large layer is ALSO kept
+# as float "debug" weights, and compute_linear() prefers them: ~10 MB of extra .rodata and the
+# slower float path. With it, the network runs on the int8 weights (NEON), as upstream ships.
+target_compile_definitions(hark PRIVATE HARK_USE_RNNOISE DISABLE_DEBUG_FLOAT)
+# Only the JNI entry points (JNIEXPORT = default visibility) need to be exported.
+set_target_properties(hark PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden
+                      VISIBILITY_INLINES_HIDDEN ON)
 # target_compile_definitions(hark PRIVATE HARK_USE_WEBRTC_APM)
 # target_link_libraries(hark webrtc_apm)
 
@@ -127,7 +141,7 @@ else()
 endif()
 
 target_link_libraries(hark
-    oboe::oboe
+    oboe
     log
     android
     m

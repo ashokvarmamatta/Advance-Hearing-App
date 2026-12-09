@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_logo_color">#FFFFFFFF</color>
+    <!-- Brand (see presentation/theme/Color.kt): Night background, Teal mark. -->
+    <color name="brand_background">#FF0B1016</color>
+    <!-- The splash matches the launcher icon: teal glyph on Night, in both themes. -->
+    <color name="splash_background">#FF0B1016</color>
 </resources>

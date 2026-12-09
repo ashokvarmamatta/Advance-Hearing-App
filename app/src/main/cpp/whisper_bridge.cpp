@@ -17,7 +17,39 @@
 
 static std::mutex g_whisper_mutex;
 static struct whisper_context * g_whisper_ctx = nullptr;
-static std::vector<char> g_model_buffer;
+
+// Whisper text is UTF-8 and may contain 4-byte sequences (emoji) or a multi-byte character split
+// across tokens. NewStringUTF needs Java's *modified* UTF-8 and aborts under CheckJNI on either,
+// so convert to UTF-16 here; malformed bytes become U+FFFD.
+static jstring toJString(JNIEnv *env, const std::string &utf8) {
+    std::u16string out;
+    out.reserve(utf8.size());
+    const auto *p = reinterpret_cast<const unsigned char *>(utf8.data());
+    const size_t n = utf8.size();
+    for (size_t i = 0; i < n;) {
+        uint32_t c = p[i];
+        size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+        if (len == 0 || i + len > n) { out.push_back(0xFFFD); ++i; continue; }
+        if (len > 1) {
+            c &= (0xFF >> (len + 1));
+            bool ok = true;
+            for (size_t k = 1; k < len; ++k) {
+                if ((p[i + k] & 0xC0) != 0x80) { ok = false; break; }
+                c = (c << 6) | (p[i + k] & 0x3F);
+            }
+            if (!ok || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) { out.push_back(0xFFFD); ++i; continue; }
+        }
+        if (c >= 0x10000) {
+            c -= 0x10000;
+            out.push_back(static_cast<char16_t>(0xD800 + (c >> 10)));
+            out.push_back(static_cast<char16_t>(0xDC00 + (c & 0x3FF)));
+        } else {
+            out.push_back(static_cast<char16_t>(c));
+        }
+        i += len;
+    }
+    return env->NewString(reinterpret_cast<const jchar *>(out.data()), static_cast<jsize>(out.size()));
+}
 
 // Custom log callback to pipe Whisper logs to Logcat
 void whisper_log_callback(enum ggml_log_level level, const char * text, void * user_data) {
@@ -35,41 +67,24 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeInitWhisper(JNIEnv *env, jo
         LOGI("Re-initializing Whisper: Freeing existing context");
         whisper_free(g_whisper_ctx);
         g_whisper_ctx = nullptr;
-        g_model_buffer.clear();
     }
 
     whisper_log_set(whisper_log_callback, nullptr);
+    if (model_path == nullptr) return JNI_FALSE;
 
     const char * path = env->GetStringUTFChars(model_path, nullptr);
+    if (path == nullptr) return JNI_FALSE;
     LOGI("Loading Whisper model: %s", path);
 
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file.is_open()) {
-        LOGE("Failed to open model file");
-        env->ReleaseStringUTFChars(model_path, path);
-        return JNI_FALSE;
-    }
-
-    std::streamsize size = file.tellg();
-    file.seekg(0, std::ios::beg);
-
-    g_model_buffer.resize(size);
-    if (!file.read(g_model_buffer.data(), size)) {
-        LOGE("Failed to read model file into buffer");
-        g_model_buffer.clear();
-        env->ReleaseStringUTFChars(model_path, path);
-        return JNI_FALSE;
-    }
+    // Whisper reads the file into its own tensor buffers. The old code first read the whole
+    // file into a std::vector and kept it for the app's lifetime: a second full copy of the
+    // model in memory (75-480 MB depending on the model), never freed (clear() keeps capacity).
+    whisper_context_params cparams = whisper_context_default_params();
+    g_whisper_ctx = whisper_init_from_file_with_params(path, cparams);
     env->ReleaseStringUTFChars(model_path, path);
 
-    LOGI("Model buffer size: %lld bytes. Initializing context...", (long long)size);
-
-    whisper_context_params cparams = whisper_context_default_params();
-    g_whisper_ctx = whisper_init_from_buffer_with_params(g_model_buffer.data(), g_model_buffer.size(), cparams);
-
     if (g_whisper_ctx == nullptr) {
-        LOGE("Failed to initialize Whisper context from buffer");
-        g_model_buffer.clear();
+        LOGE("Failed to initialize Whisper context from file");
         return JNI_FALSE;
     }
 
@@ -115,15 +130,22 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeTranscribe(JNIEnv *env, job
         return env->NewStringUTF("ERROR: Whisper not initialized");
     }
 
-    if (len <= 0) {
+    if (audio_data == nullptr || len <= 0) {
         return env->NewStringUTF("[EMPTY]");
     }
+    len = std::min<jint>(len, env->GetArrayLength(audio_data));   // never read past the array
 
-    const char * lang_str = env->GetStringUTFChars(language, nullptr);
-    std::string lang(lang_str);
-    env->ReleaseStringUTFChars(language, lang_str);
+    std::string lang = "en";
+    if (language != nullptr) {
+        const char * lang_str = env->GetStringUTFChars(language, nullptr);
+        if (lang_str) { lang = lang_str; env->ReleaseStringUTFChars(language, lang_str); }
+    }
 
-    float * p_audio = env->GetFloatArrayElements(audio_data, nullptr);
+    // Work on a private copy of only the samples used. The AGC below scales the audio, and the
+    // old code wrote that back into the caller's Java array (release mode 0).
+    std::vector<float> audio(static_cast<size_t>(len));
+    env->GetFloatArrayRegion(audio_data, 0, len, audio.data());
+    float * p_audio = audio.data();
 
     // AGGRESSIVE Stability Settings
     whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -133,7 +155,7 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeTranscribe(JNIEnv *env, job
     params.print_timestamps = false;
     params.translate = (bool) translate;
     params.language = lang.c_str();
-    params.n_threads = (int) threads;
+    params.n_threads = std::clamp((int) threads, 1, 8);
 
     params.suppress_blank = true;
     params.suppress_nst = true;
@@ -158,7 +180,6 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeTranscribe(JNIEnv *env, job
     // High silence threshold to prevent hallucinations
     if (rms < 0.008f) {
         LOGI("Signal RMS too low (%.5f), skipping transcription.", rms);
-        env->ReleaseFloatArrayElements(audio_data, p_audio, 0);
         return env->NewStringUTF("[SILENCE]");
     }
 
@@ -183,7 +204,6 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeTranscribe(JNIEnv *env, job
     LOGI("whisper_full ret %d in %lld ms (RMS: %.5f)", ret, (long long)(t_end - t_start), rms);
 
     if (ret != 0) {
-        env->ReleaseFloatArrayElements(audio_data, p_audio, 0);
         return env->NewStringUTF("ERROR: Transcription failed");
     }
 
@@ -204,13 +224,11 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeTranscribe(JNIEnv *env, job
         }
     }
 
-    env->ReleaseFloatArrayElements(audio_data, p_audio, 0);
-
     if (result_text.empty()) {
         return env->NewStringUTF("[NO_RESULT]");
     }
 
-    return env->NewStringUTF(result_text.c_str());
+    return toJString(env, result_text);
 }
 
 extern "C"
@@ -220,7 +238,6 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeReleaseWhisper(JNIEnv *env,
     if (g_whisper_ctx != nullptr) {
         whisper_free(g_whisper_ctx);
         g_whisper_ctx = nullptr;
-        g_model_buffer.clear();
-        LOGI("Whisper context and buffer released");
+        LOGI("Whisper context released");
     }
 }

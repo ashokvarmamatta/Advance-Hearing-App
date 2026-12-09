@@ -5,28 +5,22 @@
     <string name="permissions_required">Permissions are required to stream audio.</string>
 
     <!-- Settings Screen -->
-    <string name="settings_haptic_feedback">Haptic feedback</string>
-    <string name="settings_dark_mode">Use dark mode</string>
-    <string name="settings_keep_screen_on">Keep screen on when in foreground</string>
-    <string name="settings_disable_hearing_aid_priority">Disable Hearing Aid priority</string>
-    <string name="settings_microphone_gain">Microphone gain</string>
-    <string name="settings_support_kofi">Support me on Ko-fi</string>
-    <string name="gain_db_format">%1$s dB</string>
-    <string name="settings_noise_suppression">Noise Suppression</string>
-    <string name="settings_dynamics_processing">Dynamics Processing (Compressor)</string>
-    <string name="settings_generate_log">Generate log</string>
-    <string name="settings_bypass_bluetooth_checks">Bypass Bluetooth Checks</string>
-    <string name="settings_transcript_mode">Transcript Mode (No Audio Output)</string>
-    <string name="settings_show_transcription">Show transcription tabs</string>
-    <string name="settings_allow_background">Keep running in background</string>
+    <string name="settings_haptic_feedback">Vibrate on tap</string>
+    <string name="settings_keep_screen_on">Keep the screen on</string>
+    <string name="settings_disable_hearing_aid_priority">Ignore hearing aid priority</string>
+    <string name="settings_generate_log">Share a problem report</string>
+    <string name="settings_bypass_bluetooth_checks">Skip Bluetooth checks (developer)</string>
+    <string name="settings_transcript_mode">Captions only, no sound</string>
+    <string name="settings_show_transcription">Show captions</string>
+    <string name="settings_allow_background">Keep listening in the background</string>
     <string name="privacy_policy_title">Privacy &amp; Logs</string>
     <string name="privacy_policy_content">Advance Hearing logs technical diagnostics locally to optimize performance. These logs stay on your device, contain no audio or personal data, and are cleared when the app restarts. They are only shared if you manually choose to send them for support.</string>
     <string name="accept">Accept</string>
     <string name="cancel">Cancel</string>
 
     <!-- Bottom Nav -->
-    <string name="nav_stream">Stream</string>
-    <string name="nav_transcribe">Transcribe</string>
+    <string name="nav_stream">Listen</string>
+    <string name="nav_transcribe">Captions</string>
     <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
 
@@ -35,7 +29,8 @@
     <string name="transcribe_mic_off">Turn on microphone to transcribe</string>
 
     <!-- Home Screen -->
-    <string name="cd_stream_button">Button to stream</string>
+    <string name="cd_start_listening">Start listening</string>
+    <string name="cd_stop_listening">Stop listening</string>
 
     <!-- Service Notification -->
     <string name="notification_channel_name">Advance Hearing Audio Streaming</string>
@@ -47,17 +42,121 @@
     <string name="version_not_found">Advance Hearing • version unavailable</string>
     <string name="noise_suppression_not_available">Noise suppression is not available on this device.</string>
     <string name="dynamics_processing_not_available">Dynamics Processing is not available on this device.</string>
+    <string name="error_model_download_failed">Could not download %1$s. Check the connection and try again.</string>
     <string name="error_model_file_corrupt">Whisper model file is missing or corrupt.</string>
     <string name="error_whisper_init_failed">Failed to initialize Whisper engine.</string>
     <string name="share_transcription_title">Share Transcription</string>
-    <string name="settings_font_size">Transcription font size</string>
-    <string name="settings_silence_threshold">Silence sensitivity threshold</string>
+    <string name="settings_font_size">Caption text size</string>
+    <string name="settings_silence_threshold">Ignore sounds quieter than</string>
     <string name="sensitivity_format">%1$d%%</string>
-    <string name="settings_restart_required">Model change will take effect after restart.</string>
-    <string name="model_restart_title">Restart Required</string>
-    <string name="model_restart_message">The app needs to restart to load the new transcription model. Restart now?</string>
     <string name="model_delete_title">Delete Model</string>
     <string name="model_delete_message">Are you sure you want to delete the %1$s model? You will need to download it again to use it.</string>
-    <string name="restart">Restart</string>
     <string name="delete">Delete</string>
+
+    <!-- Home Screen: status, recording, routing -->
+    <string name="home_whisper_running">Captions on</string>
+    <string name="home_export">Export</string>
+    <string name="home_audio_controls">Fine-tune</string>
+    <string name="home_sound_routing">Sound devices</string>
+    <string name="home_routing_microphone">Listen with</string>
+    <string name="home_routing_output">Hear through</string>
+    <string name="home_routing_tip">Use a different device for the mic and the sound (for example the phone mic and earphones). A mic right next to its own speaker howls. Changing a device restarts listening.</string>
+    <string name="home_no_extra_devices">Only the phone is available. Plug in or connect earphones to hear through them.</string>
+    <string name="home_bluetooth_lag_warning">Bluetooth adds a delay. Wired or USB earphones sound truly live.</string>
+
+    <!-- Home Screen: audio controls -->
+    <string name="home_boost">Loudness</string>
+    <string name="home_boost_value">+%1$d dB</string>
+    <string name="home_microphone">Mic sensitivity</string>
+    <string name="home_mic_gain_value">%1$s%2$d dB</string>
+    <string name="home_balance_left">Left</string>
+    <string name="home_ear_balance">Ear balance</string>
+    <string name="home_balance_right">Right</string>
+    <string name="home_focus_near">Near</string>
+    <string name="home_mic_focus">Mic focus</string>
+    <string name="home_focus_far">Far</string>
+    <string name="home_reset_controls">Reset all sound settings</string>
+    <string name="home_meter_mic_input">What the mic hears</string>
+    <string name="home_meter_to_speaker">What you hear</string>
+
+    <!-- Settings Screen: headings and labels -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_group_experience">App</string>
+    <string name="settings_group_connectivity">Advanced</string>
+    <string name="settings_group_audio_devices">Devices</string>
+    <string name="settings_audio_devices_tip">Use a different device for the mic and the sound, for example the phone mic and earphones. A mic right next to its own speaker howls.</string>
+    <string name="settings_microphone_picker">Listen with</string>
+    <string name="settings_output_picker">Hear through</string>
+    <string name="settings_automatic_note">Automatic follows the phone. If a device you picked disconnects, Hark goes back to Automatic; pick it again after reconnecting.</string>
+    <string name="settings_group_whisper">Captions</string>
+    <string name="settings_transcription_models">Speech model</string>
+    <string name="settings_font_size_value">%1$d sp</string>
+    <string name="settings_model_language">Caption language</string>
+    <string name="settings_translate_to_english">Translate to English</string>
+    <string name="settings_cpu_threads">Processor threads</string>
+    <string name="cd_delete_model">Delete model</string>
+    <string name="cd_download_model">Download model</string>
+    <string name="cd_model_selected">Selected</string>
+    <string name="cd_use_model">Use this model</string>
+    <string name="share_log_chooser_title">Share Hark Log</string>
+
+    <!-- Whisper model descriptions -->
+    <string name="model_desc_base">Good balance of speed and accuracy. Best for most devices.</string>
+    <string name="model_desc_tiny_en">Lowest battery usage, but less accurate.</string>
+    <string name="model_desc_base_en">Optimized for English speech.</string>
+    <string name="model_desc_turbo">Maximum accuracy. Requires a modern, powerful device.</string>
+
+    <!-- History Screen -->
+    <string name="history_title">HISTORY</string>
+    <string name="cd_delete_all">Delete all</string>
+    <string name="history_empty">No history yet</string>
+
+    <!-- Transcribe Screen -->
+    <string name="cd_share_transcription">Share transcription</string>
+    <string name="cd_copy_text">Copy text</string>
+    <string name="transcribe_live_header">Live Transcription</string>
+
+    <!-- Recording export -->
+    <string name="export_recordings_chooser_title">Export recordings</string>
+    <string name="cd_save_transcription">Save to History</string>
+    <string name="cd_discard_transcription">Discard captions</string>
+    <string name="transcribe_discard_title">Discard these captions?</string>
+    <string name="transcribe_discard_body">They will not be saved to History.</string>
+    <string name="transcribe_discard_confirm">Discard</string>
+    <string name="caption_status_missing">No speech model yet. Download one in Settings.</string>
+    <string name="caption_status_loading">Loading the speech model…</string>
+    <string name="caption_status_failed">The speech model could not be loaded. Delete and download it again in Settings.</string>
+    <!-- Home redesign (the Dial) -->
+    <string name="home_status_idle">Not listening</string>
+    <string name="home_status_live">Listening</string>
+    <string name="home_status_live_lag">Listening, slight delay</string>
+    <string name="home_status_live_laggy">Listening, delayed</string>
+    <string name="home_dial_tap_to_listen">Tap to listen</string>
+    <string name="home_dial_tap_to_stop">Tap to stop</string>
+    <string name="home_dial_listening">Listening</string>
+    <string name="home_dial_value">+%1$d dB</string>
+    <string name="home_dial_hint">Loudness · drag the ring</string>
+    <string name="cd_loudness_dial">Loudness</string>
+    <string name="cd_sound_devices">Sound devices: listening with %1$s, hearing through %2$s. Double tap to change.</string>
+    <string name="home_automatic">Automatic</string>
+    <string name="home_scenes">Sound scene</string>
+    <string name="home_scene_custom">Custom: set in Fine-tune</string>
+    <string name="scene_talk">Talk</string>
+    <string name="scene_tv">TV</string>
+    <string name="scene_outdoors">Outdoors</string>
+    <string name="scene_quiet">Quiet</string>
+    <string name="home_record">Record</string>
+    <string name="home_stop_recording">Stop</string>
+    <string name="home_record_needs_listening">Start listening to record</string>
+    <string name="home_device_volume">Phone volume</string>
+    <string name="home_noise">Less background noise</string>
+    <string name="home_dynamics">Even out loud and soft</string>
+    <string name="home_own_voice">Quieter own voice</string>
+    <string name="home_extra_loudness">Extra loudness</string>
+    <string name="home_colour_by_sound">Colour the level by sound type</string>
+    <string name="home_percent">%1$d%%</string>
+    <string name="settings_caption_options">Caption options</string>
+    <string name="settings_advanced_summary">Hearing aid and Bluetooth</string>
+    <string name="settings_model_none">None selected</string>
+    <string name="settings_automatic">Automatic</string>
 </resources>

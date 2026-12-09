@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "AdvanceHearing"
 include(":app")
+include(":baselineprofile")

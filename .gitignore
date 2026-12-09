@@ -16,13 +16,23 @@ local.properties
 /app/release/
 /app/src/main/assets/adi-registration.properties
 .claude/
-.agents/
 /.idea/
 *.apk
 release/
 
-# Research, learning, and agent workspace files (kept in Advance-Hearing-App-research)
+# Research concept: raw artefacts and clones stay out of the app history
+/research/data/raw/
+.kotlin/
+
+# The generated Baseline Profile is source: commit it (roles/6-test/20).
+!app/src/release/
+*.idsig
+
+# Research, learning, audit and agent workspace files (kept in Advance-Hearing-App-research)
+.agents/
 research/
 readme-kit/
 docs/learning/
 docs/research/
+audit/
+design/

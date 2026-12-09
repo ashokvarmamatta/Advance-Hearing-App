@@ -22,6 +22,14 @@
 //
 //  Real-time contract: configure()/reset() off the audio thread; process() does no
 //  allocation, locking or I/O.
+//
+//  Cost: the envelopes run every sample, but the level-to-gain curves (a log10 and a
+//  pow each) are evaluated once per kControlBlock samples and the gain is ramped
+//  linearly in between. Per-sample evaluation did ~4 transcendental calls per sample
+//  (~190k/s at 48 kHz); the gains move on a 3 ms+ time constant, so a 16-sample
+//  (0.33 ms) control rate is far below anything audible. The limiter stays per sample:
+//  it must catch every peak. Unit test: tests/unit_tests.cpp (control rate vs the
+//  per-sample reference).
 // =============================================================================
 
 namespace hark {
@@ -86,6 +94,7 @@ public:
     static constexpr float kOwnVoiceMaxDuckDb = 24.0f; // own-voice cut at full slider
     static constexpr float kOwnVoiceSlope = 2.0f;      // dB of cut per dB over the threshold
     static constexpr float kLimiterCeiling = 0.89f;   // ~ -1 dBFS
+    static constexpr int32_t kControlBlock = 16;      // samples between gain-curve evaluations
 
     void configure(float sampleRate) {
         mFs = sampleRate > 8000.0f ? sampleRate : 48000.0f;
@@ -119,6 +128,13 @@ public:
         mProxSlow = 0.0f;
         mProxNear = 0.5f;
         mLimGain = 1.0f;
+        mCtlCount = 0;
+        mWdrcGain = 1.0f;
+        mWdrcStep = 0.0f;
+        mOwnGain = 1.0f;
+        mOwnStep = 0.0f;
+        mProxGain = 1.0f;
+        mProxStep = 0.0f;
     }
 
     // dry / wet: mono, time-aligned (the denoiser delays `dry` to match `wet`).
@@ -170,39 +186,61 @@ public:
                 mGateGain = 1.0f;
             }
 
-            if (focusOn) x = applyProximity(x, focus);
-
-            // Own-voice ducker. With one microphone the only cue that a sound is the
-            // wearer's own voice is that it is much louder than anyone else's, so sound
-            // above the threshold is turned DOWN, 2 dB per dB over it, up to the slider's
-            // depth. Detected here (before compression changes the levels) and applied
-            // after the WDRC. It also ducks any other loud, close sound.
-            float ownGain = 1.0f;
+            // Envelopes run every sample (cheap: one multiply-add each).
+            if (focusOn) updateProximityEnvelopes(x);
             if (ownAmount > 0.001f) {
-                const float a = std::fabs(x);
+                const float a = std::fabs(x * mProxGain);
                 mOwnEnv += (a > mOwnEnv ? mOwnAtk : mOwnRel) * (a - mOwnEnv);
-                const float over = linToDb(mOwnEnv) - p.ownVoiceThresholdDb;
-                if (over > 0.0f) ownGain = dbToLin(-std::min(ownMaxDb, kOwnVoiceSlope * over));
+            }
+            if (dyn > 0.001f) {
+                const float a = std::fabs(x * mProxGain);
+                mWdrcEnv += (a > mWdrcEnv ? mWdrcAtk : mWdrcRel) * (a - mWdrcEnv);
             }
 
-            // WDRC. Soft sounds get the full gain, gain falls smoothly as level rises, and
-            // loud sounds (the wearer's own voice) are turned down. The gain curve is
-            // continuous in level; the old one stepped by +8 dB at a threshold.
-            if (dyn > 0.001f) {
-                const float a = std::fabs(x);
-                mWdrcEnv += (a > mWdrcEnv ? mWdrcAtk : mWdrcRel) * (a - mWdrcEnv);
-                const float levelDb = linToDb(mWdrcEnv);
-                float gDb;
-                if (levelDb < kWdrcExpandDb) {
-                    gDb = std::max(0.0f, wdrcMaxDb - (kWdrcExpandDb - levelDb));
-                } else if (levelDb <= kWdrcKneeLoDb) {
-                    gDb = wdrcMaxDb;
-                } else {
-                    gDb = std::max(wdrcMinDb, wdrcMaxDb - wdrcSlope * (levelDb - kWdrcKneeLoDb));
+            // Gain curves at control rate, ramped linearly so there is no zipper noise.
+            if (mCtlCount <= 0) {
+                const float inv = 1.0f / static_cast<float>(kControlBlock);
+                // Mic focus: near/far estimate -> +/-9 dB tilt toward the slider.
+                float proxTarget = 1.0f;
+                if (focusOn) {
+                    updateNearness();
+                    proxTarget = dbToLin(9.0f * focus * (2.0f * mProxNear - 1.0f));
                 }
-                x *= dbToLin(gDb);
+                // Own-voice ducker. With one microphone the only cue that a sound is the
+                // wearer's own voice is that it is much louder than anyone else's, so sound
+                // above the threshold is turned DOWN, 2 dB per dB over it, up to the
+                // slider's depth. Detected before compression changes the levels.
+                float ownTarget = 1.0f;
+                if (ownAmount > 0.001f) {
+                    const float over = linToDb(mOwnEnv) - p.ownVoiceThresholdDb;
+                    if (over > 0.0f) ownTarget = dbToLin(-std::min(ownMaxDb, kOwnVoiceSlope * over));
+                }
+                // WDRC. Soft sounds get the full gain, gain falls smoothly as level rises,
+                // and loud sounds (the wearer's own voice) are turned down. Continuous in
+                // level: the old curve stepped by +8 dB at a threshold.
+                float wdrcTarget = 1.0f;
+                if (dyn > 0.001f) {
+                    const float levelDb = linToDb(mWdrcEnv);
+                    float gDb;
+                    if (levelDb < kWdrcExpandDb) {
+                        gDb = std::max(0.0f, wdrcMaxDb - (kWdrcExpandDb - levelDb));
+                    } else if (levelDb <= kWdrcKneeLoDb) {
+                        gDb = wdrcMaxDb;
+                    } else {
+                        gDb = std::max(wdrcMinDb, wdrcMaxDb - wdrcSlope * (levelDb - kWdrcKneeLoDb));
+                    }
+                    wdrcTarget = dbToLin(gDb);
+                }
+                mProxStep = (proxTarget - mProxGain) * inv;
+                mOwnStep = (ownTarget - mOwnGain) * inv;
+                mWdrcStep = (wdrcTarget - mWdrcGain) * inv;
+                mCtlCount = kControlBlock;
             }
-            x *= ownGain;
+            --mCtlCount;
+            mProxGain += mProxStep;
+            mOwnGain += mOwnStep;
+            mWdrcGain += mWdrcStep;
+            x *= mProxGain * mWdrcGain * mOwnGain;
 
             // Presence: about +4 dB above ~1.4 kHz, where consonants carry intelligibility.
             mPresLp += mPresCoef * (x - mPresLp);
@@ -225,6 +263,8 @@ public:
 
     float gateGain() const { return mGateGain; }
     float limiterGain() const { return mLimGain; }
+    /** Product of the control-rate gains (focus x WDRC x own-voice) as applied to the last sample. */
+    float controlGain() const { return mProxGain * mWdrcGain * mOwnGain; }
 
 private:
     static float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
@@ -233,20 +273,23 @@ private:
     // One-pole smoothing coefficient for a time constant in seconds.
     float coef(float seconds) const { return 1.0f - std::exp(-1.0f / (seconds * mFs)); }
 
-    // Near/far "mic focus" from one mic: near = louder + drier. Estimate nearness from
-    // level and the fast/slow envelope ratio, then tilt gain +/-9 dB toward the slider.
-    float applyProximity(float input, float focus) {
+    // Near/far "mic focus" from one mic: near = louder + drier. Nearness comes from the
+    // level and the fast/slow envelope ratio; the gain then tilts +/-9 dB toward the slider.
+    inline void updateProximityEnvelopes(float input) {
         const float a = std::fabs(input);
         mProxFast += (a > mProxFast ? 0.30f : 0.02f) * (a - mProxFast);
         mProxSlow += (a > mProxSlow ? 0.01f : 0.0015f) * (a - mProxSlow);
+    }
+    void updateNearness() {
         const float drr = mProxFast / (mProxSlow + 1e-6f);
         const float lvlDb = 20.0f * std::log10(mProxFast + 1e-6f);
         const float lvlNear = std::clamp((lvlDb + 50.0f) / 40.0f, 0.0f, 1.0f);
         const float drrNear = std::clamp((drr - 1.2f) / 1.8f, 0.0f, 1.0f);
         const float nearness = 0.6f * lvlNear + 0.4f * drrNear;
-        mProxNear += 0.0007f * (nearness - mProxNear);
-        return input * dbToLin(9.0f * focus * (2.0f * mProxNear - 1.0f));
+        mProxNear += kProxNearCtl * (nearness - mProxNear);
     }
+    // The old per-sample smoothing (0.0007 per sample) applied once per control block.
+    static constexpr float kProxNearCtl = 0.011144f;   // 1 - (1 - 0.0007)^16
 
     float mFs = 48000.0f;
     Biquad mHighPass;
@@ -258,6 +301,11 @@ private:
     float mPresCoef = 0.18f, mPresLp = 0.0f;
     float mProxFast = 0.0f, mProxSlow = 0.0f, mProxNear = 0.5f;
     float mLimRel = 0.0f, mLimGain = 1.0f;
+    // Control-rate gains (current value and per-sample ramp step).
+    int32_t mCtlCount = 0;
+    float mWdrcGain = 1.0f, mWdrcStep = 0.0f;
+    float mOwnGain = 1.0f, mOwnStep = 0.0f;
+    float mProxGain = 1.0f, mProxStep = 0.0f;
 };
 
 } // namespace hark

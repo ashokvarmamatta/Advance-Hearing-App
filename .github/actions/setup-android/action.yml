@@ -1,0 +1,24 @@
+name: Set up the Android build
+description: JDK 17 and the Android SDK packages this checkout builds with (compileSdk 37.2, NDK 29).
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Install Android SDK packages
+      shell: bash
+      run: |
+        set -euo pipefail
+        NDK=$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' app/build.gradle.kts)
+        (set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true)
+        PLAT="platforms;android-37.2"
+        if ! "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list --channel=1 2>/dev/null | grep -q "^[[:space:]]*${PLAT}[[:space:]]"; then
+          PLAT=$("$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list --channel=1 2>/dev/null | awk '/platforms;android-37/{print $1; exit}')
+        fi
+        PKGS=("${PLAT}" "ndk;${NDK}")
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=1 "${PKGS[@]}" >/dev/null
+        for p in "${PKGS[@]}"; do
+          test -f "$ANDROID_HOME/${p//;//}/source.properties" || { echo "missing SDK package: $p"; exit 1; }
+        done

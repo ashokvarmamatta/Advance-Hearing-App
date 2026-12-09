@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.webp" alt="Three screens of Advance Hearing: the audio sliders, the home screen with the microphone button, and the microphone and output device picker" width="100%" />
+  <img src="docs/banner.webp" alt="Three screens of Advance Hearing: the Fine-tune sliders, the Home dial with the tap-to-listen button, and Settings with the microphone picker and caption models" width="100%" />
 </p>
 
 <h1 align="center">Advance Hearing</h1>
@@ -43,12 +43,14 @@ DataStore and whisper.cpp captions. Changed or added here:
 | 1.2.0 – 1.2.2 | phone-mic-only option and connected-device list; hearing-aid style processing chain |
 | 1.3.0 | separate microphone and output device routing, to stop howling |
 | 1.4.0 | audit fixes measured on a phone: delay-matched noise removal on its own thread, new compression, own-voice reduction, output safety, offline test harness |
+| 1.5.0 | APK 24.1 MB to 8.7 MB, new Dial home and sound scenes, new icon, stream recovery after unplug, latency measurement, checked model downloads, Baseline Profile |
 
 ## Get it
 
 | Version | Where | What it contains |
 |---|---|---|
-| **v1.4.0** | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.4.0) — `AdvanceHearing-v1.4.0-debug.apk` | everything this README describes (a debug-signed build) |
+| **v1.5.0** | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.5.0) — `AdvanceHearing-v1.5.0.apk` (optimised release build) or `AdvanceHearing-v1.5.0-debug.apk` (debug build, if the first will not install) | everything this README describes |
+| v1.4.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.4.0) — `AdvanceHearing-v1.4.0-debug.apk` | older: the previous design |
 | v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.3.0) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
 
 To install an APK: copy it to the phone, open it, and allow "install unknown apps" for the app you opened it
@@ -81,14 +83,14 @@ earphone output) is what prevents howling.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home.webp" width="200" alt="Home screen: READY state, output shown as phone speaker, the large microphone button, Record and Export buttons, and the sound routing panel"/><br/><sub><b>Home</b></sub></td>
-    <td align="center"><img src="docs/screenshots/audio-controls.webp" width="200" alt="Audio controls panel: device volume, boost, microphone gain, ear balance, noise suppression, compression, own voice reduction, extra loudness and mic focus sliders"/><br/><sub><b>Audio controls</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings-devices.webp" width="200" alt="Settings, audio devices: the list of microphones the phone reports, with Phone mic selected"/><br/><sub><b>Microphone picker</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings-whisper.webp" width="200" alt="Settings: sound output picker and the Whisper caption model list with Base downloaded"/><br/><sub><b>Output and caption models</b></sub></td>
+    <td align="center"><img src="docs/screenshots/home.webp" width="200" alt="Home: the loudness dial around the Tap to listen button, the mic and output row, the four sound scenes, and Record, Export and Fine-tune"/><br/><sub><b>Home</b></sub></td>
+    <td align="center"><img src="docs/screenshots/audio-controls.webp" width="200" alt="Fine-tune sheet: phone volume, loudness, mic sensitivity, less background noise, even out loud and soft, quieter own voice, extra loudness, ear balance and mic focus"/><br/><sub><b>Fine-tune</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings-devices.webp" width="200" alt="Settings, Devices: Listen with opened, showing Automatic selected, Phone mic (bottom) and Phone mic (back)"/><br/><sub><b>Microphone picker</b></sub></td>
+    <td align="center"><img src="docs/screenshots/settings-whisper.webp" width="200" alt="Settings: Listen with and Hear through, then Captions with Show captions on and the speech model list ready to download"/><br/><sub><b>Devices and caption models</b></sub></td>
   </tr>
 </table>
 
-Captured on a Redmi `2311DRK48I` (Android 16) running v1.4.0. The sliders show that phone owner's own settings.
+Captured on a Redmi `2311DRK48I` (Android 16) running v1.5.0, straight after a fresh install (no caption model downloaded yet).
 
 ## Permissions and privacy
 
@@ -346,7 +348,7 @@ whether the worker thread keeps up (the app logs this as `denoiserMissedFrames` 
 
 ## Live captions
 
-Turn on **Show transcription tabs** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
+Turn on **Show captions** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
 resampled to 16 kHz and passed to whisper.cpp on the phone.
 
 | Model | Download size |

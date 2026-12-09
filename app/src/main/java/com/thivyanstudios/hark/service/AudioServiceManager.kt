@@ -4,19 +4,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
-import com.thivyanstudios.hark.util.HarkLog
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.thivyanstudios.hark.core.log.HarkLog
+import com.thivyanstudios.hark.domain.StreamingController
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import javax.inject.Inject
-import javax.inject.Singleton
 import java.util.concurrent.atomic.AtomicBoolean
 
-@Singleton
-class AudioServiceManager @Inject constructor(
-    @param:ApplicationContext private val context: Context
-) {
-    private val _service = MutableStateFlow<AudioStreamingController?>(null)
+/** Binds the UI to [AudioStreamingService]; [service] is null while unbound. */
+class AudioServiceManager(private val context: Context) {
+    private val _service = MutableStateFlow<StreamingController?>(null)
     val service = _service.asStateFlow()
 
     private val isBound = AtomicBoolean(false)
